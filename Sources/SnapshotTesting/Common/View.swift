@@ -1025,13 +1025,18 @@
                     fatalError("'drawHierarchyInKeyWindow' requires tests to be run in a host application")
                 }
                 window = keyWindow
+                let originalFrame = window.frame
                 window.frame.size = size
-                dispose = addViewController(
+                let removeViewController = addViewController(
                     traits: traits,
                     viewController: viewController,
                     to: window,
                     safeArea: config.safeArea
                 )
+                dispose = {
+                    removeViewController()
+                    window.frame = originalFrame
+                }
             } else {
                 window = Window(
                     config: .init(safeArea: config.safeArea, size: config.size ?? size, traits: traits),

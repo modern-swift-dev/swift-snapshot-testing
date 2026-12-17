@@ -26,6 +26,14 @@ import UIKit
             #expect(Diffing<UIImage>.image.diffV2(firstImage, image) == nil)
         }
     }
+
+    @Test func keyWindowFrameIsRestored() throws {
+        let window = try #require(keyWindow())
+
+        _ = try capture(NavigationScreen(), config: .iPhoneSe)
+
+        #expect(window.frame == window.screen.bounds)
+    }
 }
 
 private struct NavigationScreen: View {
@@ -124,4 +132,8 @@ private enum CaptureError: Error {
     UIApplication.shared.connectedScenes
         .compactMap { $0 as? UIWindowScene }
         .flatMap(\.windows)
+}
+
+@MainActor private func keyWindow() -> UIWindow? {
+    allWindows().first(where: \.isKeyWindow)
 }
