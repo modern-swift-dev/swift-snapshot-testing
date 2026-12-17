@@ -1,0 +1,113 @@
+import SnapshotTesting
+import SwiftUI
+import Testing
+import UIKit
+
+@MainActor @Suite(.serialized) struct KeyWindowSnapshotTests {
+    @Test func repeatedNavigationStackSnapshotsMatch() throws {
+        let (firstImage, firstGeometry) = try capture(NavigationScreen(), config: .iPhoneSe)
+        for _ in 1 ... 4 {
+            let (image, geometry) = try capture(NavigationScreen(), config: .iPhoneSe)
+            #expect(geometry == firstGeometry)
+            #expect(Diffing<UIImage>.image.diffV2(firstImage, image) == nil)
+        }
+    }
+}
+
+private struct NavigationScreen: View {
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text("Content")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
+            .navigationTitle("Title")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                Menu("Options") {
+                    Button("Option") {}
+                }
+            }
+        }
+    }
+}
+
+private struct Geometry: Equatable {
+    var windowSize: CGSize
+    var hostingSafeArea: UIEdgeInsets
+    var navigationSafeArea: UIEdgeInsets
+    var navigationBarMinY: CGFloat
+}
+
+private enum CaptureError: Error {
+    case missingSnapshot
+    case missingNavigationController
+}
+
+@MainActor private final class GeometryBox {
+    var geometry: Geometry?
+}
+
+/// Takes a key-window snapshot synchronously and records the navigation geometry right before
+/// rendering.
+@MainActor private func capture(
+    _ view: NavigationScreen,
+    config: ViewImageConfig
+) throws -> (UIImage, Geometry) {
+    let box = GeometryBox()
+    let strategy = Snapshotting<NavigationScreen, UIImage>.image(
+        drawHierarchyInKeyWindow: true,
+        layout: .device(config: config),
+        prepare: { box.geometry = navigationGeometry() }
+    )
+    var image: UIImage?
+    strategy.snapshot(view).run { image = $0 }
+    guard let image else {
+        throw CaptureError.missingSnapshot
+    }
+    guard let geometry = box.geometry else {
+        throw CaptureError.missingNavigationController
+    }
+    return (image, geometry)
+}
+
+@MainActor private func navigationGeometry() -> Geometry? {
+    for window in allWindows() {
+        guard let rootViewController = window.rootViewController,
+              let navigationController = firstDescendant(
+                  of: rootViewController, ofType: UINavigationController.self
+              ),
+              let hostingView = rootViewController.children.first?.view else {
+            continue
+        }
+        return Geometry(
+            windowSize: window.bounds.size,
+            hostingSafeArea: hostingView.safeAreaInsets,
+            navigationSafeArea: navigationController.view.safeAreaInsets,
+            navigationBarMinY: navigationController.navigationBar.frame.minY
+        )
+    }
+    return nil
+}
+
+@MainActor private func firstDescendant<T: UIViewController>(
+    of viewController: UIViewController,
+    ofType type: T.Type
+) -> T? {
+    if let match = viewController as? T {
+        return match
+    }
+    for child in viewController.children {
+        if let match = firstDescendant(of: child, ofType: type) {
+            return match
+        }
+    }
+    return nil
+}
+
+@MainActor private func allWindows() -> [UIWindow] {
+    UIApplication.shared.connectedScenes
+        .compactMap { $0 as? UIWindowScene }
+        .flatMap(\.windows)
+}

@@ -1,0 +1,38 @@
+# Generates HostApp.xcodeproj with `xcodegen generate`. Run `make test-ios-host`.
+name: HostApp
+options:
+  bundleIdPrefix: dev.snapshottesting
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  SnapshotTesting:
+    path: ../..
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    GENERATE_INFOPLIST_FILE: YES
+    CODE_SIGNING_ALLOWED: NO
+targets:
+  HostApp:
+    type: application
+    platform: iOS
+    sources: [HostApp]
+    settings:
+      base:
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+  HostAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [HostAppTests]
+    dependencies:
+      - target: HostApp
+      - package: SnapshotTesting
+        product: SnapshotTesting
+schemes:
+  HostAppTests:
+    build:
+      targets:
+        HostApp: all
+        HostAppTests: [test]
+    test:
+      targets: [HostAppTests]

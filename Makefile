@@ -1,7 +1,7 @@
 # Override with a shell-quoted file list to check only changed Swift files.
 SWIFT_FILES ?= .
 
-.PHONY: setup lint format test test-linux test-macos test-ios test-swift test-tvos test-watchos test-all
+.PHONY: setup lint format test test-linux test-macos test-ios test-ios-host test-swift test-tvos test-watchos test-all
 
 setup:
 
@@ -41,6 +41,15 @@ test-ios:
 		-scheme swift-snapshot-testing-Package \
 		-destination platform="iOS Simulator,name=iPhone 17 Pro,OS=26.5" | mint run --no-install cpisciotta/xcbeautify -q
 
+# Runs the key-window tests, which need a host application.
+test-ios-host:
+	cd Tests/HostApp && xcodegen generate --quiet
+	set -o pipefail && \
+	xcodebuild test \
+		-project Tests/HostApp/HostApp.xcodeproj \
+		-scheme HostAppTests \
+		-destination platform="iOS Simulator,name=iPhone 18 Pro,OS=27.2" | mint run --no-install cpisciotta/xcbeautify -q
+
 test: test-swift
 
 test-swift:
@@ -59,7 +68,7 @@ test-watchos:
 		-scheme swift-snapshot-testing-Package \
 		-destination platform="watchOS Simulator,name=Apple Watch Series 11 (46mm),OS=26.5" | mint run --no-install cpisciotta/xcbeautify -q
 
-test-all: test-swift test-macos test-ios test-tvos test-watchos test-linux
+test-all: test-swift test-macos test-ios test-ios-host test-tvos test-watchos test-linux
 
 .PHONY: lint-workflows
 

@@ -34,7 +34,7 @@ make test-swift  # Run the Swift package tests
 make test-all    # Run Swift, Apple-platform, and Linux suites
 ```
 
-Use the smallest relevant test command while iterating. Run broader platform coverage when a change affects platform-specific rendering or conditional compilation. `make test-ios`, `make test-macos`, `make test-tvos`, `make test-watchos`, and `make test-linux` are available for targeted coverage.
+Use the smallest relevant test command while iterating. Run broader platform coverage when a change affects platform-specific rendering or conditional compilation. `make test-ios`, `make test-ios-host` (key-window tests in a host app), `make test-macos`, `make test-tvos`, `make test-watchos`, and `make test-linux` are available for targeted coverage.
 
 ## Snapshot Tests
 
