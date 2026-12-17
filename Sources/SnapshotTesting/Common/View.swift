@@ -361,6 +361,32 @@
                     )
                 }
 
+                public static let iPhone18Pro = ViewImageConfig.iPhone18Pro(.portrait)
+
+                public static func iPhone18Pro(_ orientation: Orientation) -> ViewImageConfig {
+                    modernIPhone(
+                        orientation,
+                        portraitSize: .init(width: 402, height: 874),
+                        portraitSafeArea: .init(top: 62, left: 0, bottom: 34, right: 0),
+                        landscapeSafeArea: .init(top: 0, left: 62, bottom: 20, right: 62),
+                        landscapeHorizontalSizeClass: .compact
+                    )
+                }
+
+                public static let iPhoneDuo = ViewImageConfig.iPhoneDuo(.portrait)
+
+                /// The iPhone Duo's safe area is asymmetric, with an 84 pt inset on one side. The landscape
+                /// configuration matches the `landscapeRight` interface orientation.
+                public static func iPhoneDuo(_ orientation: Orientation) -> ViewImageConfig {
+                    modernIPhone(
+                        orientation,
+                        portraitSize: .init(width: 466, height: 678),
+                        portraitSafeArea: .init(top: 0, left: 0, bottom: 34, right: 84),
+                        landscapeSafeArea: .init(top: 0, left: 84, bottom: 34, right: 0),
+                        landscapeHorizontalSizeClass: .compact
+                    )
+                }
+
                 private static func modernIPhone(
                     _ orientation: Orientation,
                     portraitSize: CGSize,
