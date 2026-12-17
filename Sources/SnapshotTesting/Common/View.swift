@@ -1139,14 +1139,17 @@
 
             window.rootViewController = rootViewController
 
+            // NB: Lay out between the appearance callbacks, like UIKit does, so that child view
+            //     controllers created during layout (e.g. a SwiftUI `NavigationStack`) also appear.
             viewController.beginAppearanceTransition(true, animated: false)
-            viewController.endAppearanceTransition()
 
             rootViewController.view.setNeedsLayout()
             rootViewController.view.layoutIfNeeded()
 
             viewController.view.setNeedsLayout()
             viewController.view.layoutIfNeeded()
+
+            viewController.endAppearanceTransition()
 
             return {
                 viewController.beginAppearanceTransition(false, animated: false)

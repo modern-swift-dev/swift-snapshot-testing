@@ -4,6 +4,13 @@ import Testing
 import UIKit
 
 @MainActor @Suite(.serialized) struct KeyWindowSnapshotTests {
+    @Test func navigationStackInheritsSafeArea() throws {
+        let (_, geometry) = try capture(NavigationScreen(), config: .iPhoneSe)
+
+        #expect(geometry.navigationSafeArea == geometry.hostingSafeArea)
+        #expect(geometry.navigationBarMinY == geometry.hostingSafeArea.top)
+    }
+
     @Test func repeatedNavigationStackSnapshotsMatch() throws {
         let (firstImage, firstGeometry) = try capture(NavigationScreen(), config: .iPhoneSe)
         for _ in 1 ... 4 {
