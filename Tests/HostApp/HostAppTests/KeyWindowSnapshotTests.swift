@@ -11,6 +11,13 @@ import UIKit
         #expect(geometry.navigationBarMinY == geometry.hostingSafeArea.top)
     }
 
+    @Test func keyWindowUsesConfiguredSafeArea() throws {
+        let (_, geometry) = try capture(NavigationScreen(), config: .iPhoneSe)
+
+        #expect(geometry.windowSize == CGSize(width: 320, height: 568))
+        #expect(geometry.hostingSafeArea == ViewImageConfig.iPhoneSe.safeArea)
+    }
+
     @Test func repeatedNavigationStackSnapshotsMatch() throws {
         let (firstImage, firstGeometry) = try capture(NavigationScreen(), config: .iPhoneSe)
         for _ in 1 ... 4 {

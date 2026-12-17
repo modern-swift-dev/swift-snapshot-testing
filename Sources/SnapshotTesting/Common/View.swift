@@ -1019,19 +1019,26 @@
             }
             let traits = UITraitCollection.merging([config.traits, traits])
             let window: UIWindow
+            let dispose: @MainActor () -> Void
             if drawHierarchyInKeyWindow {
                 guard let keyWindow = getKeyWindow() else {
                     fatalError("'drawHierarchyInKeyWindow' requires tests to be run in a host application")
                 }
                 window = keyWindow
                 window.frame.size = size
+                dispose = addViewController(
+                    traits: traits,
+                    viewController: viewController,
+                    to: window,
+                    safeArea: config.safeArea
+                )
             } else {
                 window = Window(
                     config: .init(safeArea: config.safeArea, size: config.size ?? size, traits: traits),
                     viewController: viewController
                 )
+                dispose = addViewController(traits: traits, viewController: viewController, to: window)
             }
-            let dispose = addViewController(traits: traits, viewController: viewController, to: window)
 
             if size.width == 0 || size.height == 0 {
                 // Try to call sizeToFit() if the view still has invalid size
@@ -1111,8 +1118,15 @@
             return UIGraphicsImageRenderer(bounds: bounds, format: format)
         }
 
+        /// Hosts `viewController` as the child of a temporary root view controller of `window`.
+        ///
+        /// - Parameter safeArea: The safe area to give the hosted view controller instead of the
+        ///   window's own safe area, or `nil` to keep the window's.
         @MainActor func addViewController(
-            traits: UITraitCollection, viewController: UIViewController, to window: UIWindow
+            traits: UITraitCollection,
+            viewController: UIViewController,
+            to window: UIWindow,
+            safeArea: UIEdgeInsets? = nil
         ) -> @MainActor () -> Void {
             let originalRootViewController = window.rootViewController
             let rootViewController = RootViewController()
@@ -1138,6 +1152,16 @@
             viewController.didMove(toParent: rootViewController)
 
             window.rootViewController = rootViewController
+            if let safeArea {
+                // NB: Offset the window's safe area, which belongs to the host device, to the requested one.
+                let windowSafeArea = window.safeAreaInsets
+                rootViewController.additionalSafeAreaInsets = UIEdgeInsets(
+                    top: safeArea.top - windowSafeArea.top,
+                    left: safeArea.left - windowSafeArea.left,
+                    bottom: safeArea.bottom - windowSafeArea.bottom,
+                    right: safeArea.right - windowSafeArea.right
+                )
+            }
 
             // NB: Lay out between the appearance callbacks, like UIKit does, so that child view
             //     controllers created during layout (e.g. a SwiftUI `NavigationStack`) also appear.
