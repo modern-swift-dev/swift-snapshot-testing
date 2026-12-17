@@ -35,6 +35,27 @@
                 }
             }
 
+            @Test func asyncSnapshot() async {
+                // NB: This strategy completes on the main queue, which a synchronous assertion blocks.
+                let mainQueueLines = Snapshotting<String, String>(
+                    pathExtension: "txt",
+                    diffing: .lines,
+                    asyncSnapshot: { value in
+                        Async { callback in
+                            DispatchQueue.main.async {
+                                MainActor.assumeIsolated { callback(value) }
+                            }
+                        }
+                    }
+                )
+                await assertSnapshotAsync(of: "Hello", as: mainQueueLines, named: "snap")
+                await withKnownIssue {
+                    await assertSnapshotAsync(of: "Goodbye", as: mainQueueLines, named: "snap")
+                } matching: { issue in
+                    issue.description.contains("+Goodbye")
+                }
+            }
+
             @Test func waitInSynchronousTest() {
                 let strategy = Snapshotting<Void, String>.wait(
                     for: 0.1,
@@ -47,6 +68,20 @@
                 #expect(snapshot == "Hello")
                 // NB: The wait times out after `duration + 1` seconds when its timer cannot fire.
                 #expect(Date().timeIntervalSince(start) < 1)
+            }
+
+            @Test func asyncSnapshotTimeout() async {
+                let neverCompletes = Snapshotting<String, String>(
+                    pathExtension: "txt",
+                    diffing: .lines,
+                    asyncSnapshot: { _ in Async { _ in } }
+                )
+                let failure = await verifySnapshotAsync(
+                    of: "",
+                    as: neverCompletes,
+                    options: .init(timeout: 0.1)
+                )
+                #expect(failure?.hasPrefix("Exceeded timeout of 0.1 seconds waiting for snapshot.") == true)
             }
 
             #if canImport(UIKit) && !os(watchOS)

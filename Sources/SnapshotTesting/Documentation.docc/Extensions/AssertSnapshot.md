@@ -2,6 +2,10 @@
 
 ## Topics
 
+### Asynchronous tests
+
+- ``assertSnapshotAsync(of:as:named:options:fileID:file:testName:line:column:)``
+
 ### Multiple snapshots
 
 - ``assertSnapshots(of:as:options:fileID:file:testName:line:column:)``
@@ -9,6 +13,7 @@
 ### Custom assertions
 
 - ``verifySnapshot(of:as:named:options:fileID:file:testName:line:column:)``
+- ``verifySnapshotAsync(of:as:named:options:fileID:file:testName:line:column:)``
 
 ### Deprecations
 

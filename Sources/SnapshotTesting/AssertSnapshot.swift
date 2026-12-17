@@ -520,14 +520,7 @@ public struct SnapshotAssertionOptions: Sendable {
                 case .completed:
                     break
                 case .timedOut:
-                    return """
-                    Exceeded timeout of \(options.timeout) seconds waiting for snapshot.
-
-                    This can happen when an asynchronously rendered view (like a web view) has not loaded. \
-                    Ensure that every subview of the view hierarchy has loaded to avoid timeouts, or, if a \
-                    timeout is unavoidable, consider setting the "timeout" parameter of "assertSnapshot" to \
-                    a higher value.
-                    """
+                    return snapshotTimeoutMessage(timeout: options.timeout)
                 case .incorrectOrder,
                      .invertedFulfillment,
                      .interrupted:
@@ -754,7 +747,168 @@ public struct SnapshotAssertionOptions: Sendable {
     )
 }
 
+/// Asserts that a given value matches a reference on disk, suspending while the snapshot is taken.
+///
+/// Prefer this function over ``assertSnapshot(of:as:named:options:fileID:file:testName:line:column:)``
+/// in asynchronous tests. A synchronous assertion blocks the main actor while it waits for the
+/// snapshot, so work that UIKit and SwiftUI schedule on the main queue cannot run before the
+/// snapshot is taken. This function suspends instead, which lets that work run during a strategy's
+/// settling delay.
+///
+/// - Parameters:
+///   - value: A value to compare against a reference.
+///   - snapshotting: A strategy for serializing, deserializing, and comparing values.
+///   - name: An optional description of the snapshot.
+///   - options: Options controlling recording, diffing, directories, and timeout.
+///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
+///     which this function was called.
+///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+///     which this function was called.
+///   - testName: The name of the test in which failure occurred. Defaults to the function name of
+///     the test case in which this function was called.
+///   - line: The line number on which failure occurred. Defaults to the line number on which this
+///     function was called.
+///   - column: The column on which failure occurred. Defaults to the column on which this function
+///     was called.
+@MainActor public func assertSnapshotAsync<Value>(
+    of value: @autoclosure () throws -> Value,
+    as snapshotting: Snapshotting<Value, some Any>,
+    named name: String? = nil,
+    options: SnapshotAssertionOptions = .init(),
+    fileID: StaticString = #fileID,
+    file filePath: StaticString = #filePath,
+    testName: String = #function,
+    line: UInt = #line,
+    column: UInt = #column
+) async {
+    let failure = await verifySnapshotAsync(
+        of: try value(),
+        as: snapshotting,
+        named: name,
+        options: options,
+        fileID: fileID,
+        file: filePath,
+        testName: testName,
+        line: line,
+        column: column
+    )
+    guard let message = failure else {
+        return
+    }
+    recordIssue(
+        message,
+        fileID: fileID,
+        filePath: filePath,
+        line: line,
+        column: column
+    )
+}
+
+/// Verifies that a given value matches a reference on disk, suspending while the snapshot is taken.
+///
+/// This is the asynchronous counterpart of
+/// ``verifySnapshot(of:as:named:options:fileID:file:testName:line:column:)``. See
+/// ``assertSnapshotAsync(of:as:named:options:fileID:file:testName:line:column:)`` for when to use it.
+///
+/// - Parameters:
+///   - value: A value to compare against a reference.
+///   - snapshotting: A strategy for serializing, deserializing, and comparing values.
+///   - name: An optional description of the snapshot.
+///   - options: Options controlling recording, diffing, directories, and timeout.
+///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
+///     which this function was called.
+///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+///     which this function was called.
+///   - testName: The name of the test in which failure occurred. Defaults to the function name of
+///     the test case in which this function was called.
+///   - line: The line number on which failure occurred. Defaults to the line number on which this
+///     function was called.
+///   - column: The column on which failure occurred. Defaults to the column on which this function
+///     was called.
+/// - Returns: A failure message or, if the value matches, nil.
+@MainActor public func verifySnapshotAsync<Value, Format>(
+    of value: @autoclosure () throws -> Value,
+    as snapshotting: Snapshotting<Value, Format>,
+    named name: String? = nil,
+    options: SnapshotAssertionOptions = .init(),
+    fileID: StaticString = #fileID,
+    file filePath: StaticString = #filePath,
+    testName: String = #function,
+    line: UInt = #line,
+    column: UInt = #column
+) async -> String? {
+    let snapshot: Format?
+    do {
+        snapshot = try await takeSnapshot(of: value(), as: snapshotting, timeout: options.timeout)
+    } catch {
+        return error.localizedDescription
+    }
+    guard let snapshot else {
+        return snapshotTimeoutMessage(timeout: options.timeout)
+    }
+    // NB: The snapshot is already taken, so verify it with a strategy that passes it through.
+    return verifySnapshot(
+        of: snapshot,
+        as: Snapshotting(pathExtension: snapshotting.pathExtension, diffing: snapshotting.diffing),
+        named: name,
+        options: options,
+        fileID: fileID,
+        file: filePath,
+        testName: testName,
+        line: line,
+        column: column
+    )
+}
+
 // MARK: - Private
+
+/// Takes a snapshot without blocking the main actor, or returns `nil` after `timeout` seconds.
+@MainActor private func takeSnapshot<Value, Format>(
+    of value: Value,
+    as snapshotting: Snapshotting<Value, Format>,
+    timeout: TimeInterval
+) async -> Format? {
+    let result = SnapshotResult<Format>()
+    let timeoutTask = Task { @MainActor in
+        guard (try? await Task.sleep(for: .seconds(timeout))) != nil else {
+            return
+        }
+        result.finish(nil)
+    }
+    defer { timeoutTask.cancel() }
+    await withCheckedContinuation { continuation in
+        result.continuation = continuation
+        snapshotting.snapshot(value).run { result.finish($0) }
+    }
+    return result.snapshot
+}
+
+/// Holds the outcome of a snapshot and resumes its continuation once, on the snapshot or on timeout.
+@MainActor private final class SnapshotResult<Format> {
+    var continuation: CheckedContinuation<Void, Never>?
+    private(set) var snapshot: Format?
+    private var isFinished = false
+
+    func finish(_ snapshot: Format?) {
+        guard !isFinished else {
+            return
+        }
+        isFinished = true
+        self.snapshot = snapshot
+        continuation?.resume()
+    }
+}
+
+private func snapshotTimeoutMessage(timeout: TimeInterval) -> String {
+    """
+    Exceeded timeout of \(timeout) seconds waiting for snapshot.
+
+    This can happen when an asynchronously rendered view (like a web view) has not loaded. \
+    Ensure that every subview of the view hierarchy has loaded to avoid timeouts, or, if a \
+    timeout is unavoidable, consider setting the "timeout" parameter of "assertSnapshot" to \
+    a higher value.
+    """
+}
 
 private var counter: File.Counter {
     #if canImport(Testing)

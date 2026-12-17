@@ -47,6 +47,28 @@ import XCTest
 
         #expect(XCTWaiter.wait(for: [tookSnapshot], timeout: 2) == .completed)
     }
+
+    @Test func asyncAssertionRunsMainQueueWorkBeforeCapture() async {
+        let state = MainQueueState()
+        let strategy = Snapshotting<MainQueueScreen, UIImage>.image(
+            drawHierarchyInKeyWindow: true,
+            layout: .device(config: .iPhoneSe),
+            settlingDelay: 0.05,
+            prepare: { state.didRunBeforeCapture = state.didRun }
+        )
+
+        let snapshotDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: snapshotDirectory) }
+
+        _ = await verifySnapshotAsync(
+            of: MainQueueScreen(state: state),
+            as: strategy,
+            options: .init(record: .never, snapshotDirectory: snapshotDirectory.path)
+        )
+
+        #expect(state.didRunBeforeCapture)
+    }
 }
 
 private struct NavigationScreen: View {
@@ -65,6 +87,25 @@ private struct NavigationScreen: View {
                 }
             }
         }
+    }
+}
+
+@MainActor private final class MainQueueState {
+    var didRun = false
+    var didRunBeforeCapture = false
+}
+
+/// A screen that schedules work on the main queue when it appears.
+private struct MainQueueScreen: View {
+    let state: MainQueueState
+
+    var body: some View {
+        Text("Content")
+            .onAppear {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { state.didRun = true }
+                }
+            }
     }
 }
 
