@@ -326,7 +326,7 @@
                         orientation,
                         portraitSize: .init(width: 402, height: 874),
                         portraitSafeArea: .init(top: 62, left: 0, bottom: 34, right: 0),
-                        landscapeSafeArea: .init(top: 20, left: 62, bottom: 20, right: 62),
+                        landscapeSafeArea: .init(top: 0, left: 62, bottom: 20, right: 62),
                         landscapeHorizontalSizeClass: .compact
                     )
                 }
