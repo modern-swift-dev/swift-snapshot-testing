@@ -2,6 +2,7 @@ import SnapshotTesting
 import SwiftUI
 import Testing
 import UIKit
+import XCTest
 
 @MainActor @Suite(.serialized) struct KeyWindowSnapshotTests {
     @Test func navigationStackInheritsSafeArea() throws {
@@ -33,6 +34,18 @@ import UIKit
         _ = try capture(NavigationScreen(), config: .iPhoneSe)
 
         #expect(window.frame == window.screen.bounds)
+    }
+
+    @Test func settlingDelayCompletesInSynchronousTest() {
+        let strategy = Snapshotting<NavigationScreen, UIImage>.image(
+            drawHierarchyInKeyWindow: true,
+            layout: .device(config: .iPhoneSe),
+            settlingDelay: 0.05
+        )
+        let tookSnapshot = XCTestExpectation(description: "Took snapshot")
+        strategy.snapshot(NavigationScreen()).run { _ in tookSnapshot.fulfill() }
+
+        #expect(XCTWaiter.wait(for: [tookSnapshot], timeout: 2) == .completed)
     }
 }
 

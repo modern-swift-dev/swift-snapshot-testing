@@ -1103,7 +1103,12 @@
                 }
 
                 if settlingDelay > 0 {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + settlingDelay, execute: takeSnapshot)
+                    // NB: Use a run loop timer because the main queue does not drain while a synchronous
+                    //     Swift Testing test waits for the snapshot.
+                    let timer = Timer(timeInterval: settlingDelay, repeats: false) { _ in
+                        MainActor.assumeIsolated(takeSnapshot)
+                    }
+                    RunLoop.main.add(timer, forMode: .common)
                 } else {
                     takeSnapshot()
                 }
