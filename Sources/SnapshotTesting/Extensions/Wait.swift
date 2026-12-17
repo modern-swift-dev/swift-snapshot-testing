@@ -20,9 +20,12 @@ import XCTest
             asyncSnapshot: { value in
                 Async { callback in
                     let expectation = XCTestExpectation(description: "Wait")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+                    // NB: Use a run loop timer because the main queue does not drain while a synchronous
+                    //     Swift Testing test waits for the snapshot.
+                    let timer = Timer(timeInterval: duration, repeats: false) { _ in
                         expectation.fulfill()
                     }
+                    RunLoop.main.add(timer, forMode: .common)
                     _ = XCTWaiter.wait(for: [expectation], timeout: duration + 1)
                     strategy.snapshot(value).run(callback)
                 }

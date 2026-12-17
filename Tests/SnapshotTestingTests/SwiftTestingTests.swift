@@ -35,6 +35,20 @@
                 }
             }
 
+            @Test func waitInSynchronousTest() {
+                let strategy = Snapshotting<Void, String>.wait(
+                    for: 0.1,
+                    on: Snapshotting(pathExtension: "txt", diffing: .lines) { _ in "Hello" }
+                )
+                let start = Date()
+                var snapshot: String?
+                strategy.snapshot(()).run { snapshot = $0 }
+
+                #expect(snapshot == "Hello")
+                // NB: The wait times out after `duration + 1` seconds when its timer cannot fire.
+                #expect(Date().timeIntervalSince(start) < 1)
+            }
+
             #if canImport(UIKit) && !os(watchOS)
                 @Test(
                     .enabled {
