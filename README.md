@@ -83,6 +83,26 @@ withSnapshotTesting(configuration) {
 }
 ```
 
+Image snapshots disable animations by default, so a snapshot taken while a view animates captures
+its final state instead of whichever frame happens to be on screen. To snapshot an animation at a
+specific point, or to render endless animations like activity indicators the same way every time,
+freeze Core Animation (including UIKit animations) at a time instead. SwiftUI animations can't be
+frozen and stay disabled:
+
+```swift
+withSnapshotTesting(animations: .frozen(at: 0.25)) {
+  assertSnapshot(of: vc, as: .image)
+}
+```
+
+Instead of guessing a `settlingDelay` for content that changes for a moment after it appears, such
+as loaded content, let iOS and tvOS image snapshots render until the image stops changing:
+
+```swift
+@Suite(.snapshots(settling: .untilStable(for: 0.25, timeout: 2)))
+struct FeatureTests {}
+```
+
 References can also be centralized beneath a test target while preserving the source-file
 hierarchy:
 

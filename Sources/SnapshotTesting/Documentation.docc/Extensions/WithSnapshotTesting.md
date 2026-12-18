@@ -1,4 +1,4 @@
-# ``SnapshotTesting/withSnapshotTesting(record:diffTool:snapshotNaming:referenceStorage:locale:timeZone:calendar:operation:)``
+# ``SnapshotTesting/withSnapshotTesting(record:diffTool:snapshotNaming:referenceStorage:locale:timeZone:calendar:animations:settling:operation:)``
 
 ## Topics
 

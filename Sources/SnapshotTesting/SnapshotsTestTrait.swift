@@ -24,6 +24,10 @@
         ///   - locale: The locale for SwiftUI snapshots. Defaults to `en_US_POSIX`.
         ///   - timeZone: The time zone for SwiftUI snapshots. Defaults to UTC.
         ///   - calendar: The calendar for SwiftUI snapshots. Defaults to Gregorian.
+        ///   - animations: How image snapshots handle animations. Defaults to
+        ///     ``SnapshotTestingConfiguration/Animations-swift.enum/disabled``.
+        ///   - settling: When image snapshots render. Defaults to
+        ///     ``SnapshotTestingConfiguration/Settling-swift.enum/immediately``.
         static func snapshots(
             record: SnapshotTestingConfiguration.Record? = nil,
             diffTool: SnapshotTestingConfiguration.DiffTool? = nil,
@@ -31,7 +35,9 @@
             referenceStorage: SnapshotTestingConfiguration.ReferenceStorage? = nil,
             locale: Locale? = nil,
             timeZone: TimeZone? = nil,
-            calendar: Calendar? = nil
+            calendar: Calendar? = nil,
+            animations: SnapshotTestingConfiguration.Animations? = nil,
+            settling: SnapshotTestingConfiguration.Settling? = nil
         ) -> Self {
             _SnapshotsTestTrait(
                 configuration: SnapshotTestingConfiguration(
@@ -41,7 +47,9 @@
                     referenceStorage: referenceStorage,
                     locale: locale,
                     timeZone: timeZone,
-                    calendar: calendar
+                    calendar: calendar,
+                    animations: animations,
+                    settling: settling
                 )
             )
         }
@@ -69,7 +77,9 @@
                 referenceStorage: configuration.referenceStorage,
                 locale: configuration.locale,
                 timeZone: configuration.timeZone,
-                calendar: configuration.calendar
+                calendar: configuration.calendar,
+                animations: configuration.animations,
+                settling: configuration.settling
             ) {
                 try await File.$counter.withValue(File.Counter()) {
                     try await function()

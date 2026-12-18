@@ -286,9 +286,20 @@
 
     private extension SwiftUI.View {
         func snapshotTestingEnvironment() -> some SwiftUI.View {
-            environment(\.locale, SnapshotTestingConfiguration.resolvedLocale)
+            // NB: SwiftUI drives its own animations, so disable them instead of freezing them.
+            let disablesAnimations = SnapshotTestingConfiguration.resolvedAnimations != .enabled
+            return environment(\.locale, SnapshotTestingConfiguration.resolvedLocale)
                 .environment(\.timeZone, SnapshotTestingConfiguration.resolvedTimeZone)
                 .environment(\.calendar, SnapshotTestingConfiguration.resolvedCalendar)
+                .transaction { transaction in
+                    guard disablesAnimations else {
+                        return
+                    }
+                    // NB: Removing the animation disables explicit animations, and disabling animations
+                    //     disables implicit ones.
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
         }
     }
 #endif

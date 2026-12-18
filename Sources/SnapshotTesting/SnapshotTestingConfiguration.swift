@@ -7,7 +7,7 @@ import Foundation
 /// subclass so that the configuration applies to every test method.
 ///
 /// > Note: To customize tests when using Swift's native Testing library, use the
-/// > ``Testing/Trait/snapshots(record:diffTool:snapshotNaming:referenceStorage:locale:timeZone:calendar:)``
+/// > ``Testing/Trait/snapshots(record:diffTool:snapshotNaming:referenceStorage:locale:timeZone:calendar:animations:settling:)``
 /// > trait.
 ///
 /// For example, to specify to put an entire test class in record mode you do the following:
@@ -30,6 +30,10 @@ import Foundation
 ///   - locale: The locale for SwiftUI snapshots. Defaults to `en_US_POSIX`.
 ///   - timeZone: The time zone for SwiftUI snapshots. Defaults to UTC.
 ///   - calendar: The calendar for SwiftUI snapshots. Defaults to Gregorian.
+///   - animations: How image snapshots handle animations. Defaults to
+///     ``SnapshotTestingConfiguration/Animations-swift.enum/disabled``.
+///   - settling: When image snapshots render. Defaults to
+///     ``SnapshotTestingConfiguration/Settling-swift.enum/immediately``.
 ///   - operation: The operation to perform.
 public func withSnapshotTesting<R>(
     record: SnapshotTestingConfiguration.Record? = nil,
@@ -39,6 +43,8 @@ public func withSnapshotTesting<R>(
     locale: Locale? = nil,
     timeZone: TimeZone? = nil,
     calendar: Calendar? = nil,
+    animations: SnapshotTestingConfiguration.Animations? = nil,
+    settling: SnapshotTestingConfiguration.Settling? = nil,
     operation: () throws -> R
 ) rethrows -> R {
     try withSnapshotTesting(
@@ -49,7 +55,9 @@ public func withSnapshotTesting<R>(
             referenceStorage: referenceStorage,
             locale: locale,
             timeZone: timeZone,
-            calendar: calendar
+            calendar: calendar,
+            animations: animations,
+            settling: settling
         ),
         operation: operation
     )
@@ -66,6 +74,8 @@ public func withSnapshotTesting<R>(
     locale: Locale? = nil,
     timeZone: TimeZone? = nil,
     calendar: Calendar? = nil,
+    animations: SnapshotTestingConfiguration.Animations? = nil,
+    settling: SnapshotTestingConfiguration.Settling? = nil,
     isolation: isolated (any Actor)? = #isolation,
     operation: () async throws -> R
 ) async rethrows -> R {
@@ -77,7 +87,9 @@ public func withSnapshotTesting<R>(
             referenceStorage: referenceStorage,
             locale: locale,
             timeZone: timeZone,
-            calendar: calendar
+            calendar: calendar,
+            animations: animations,
+            settling: settling
         ),
         isolation: isolation,
         operation: operation
@@ -135,6 +147,18 @@ public struct SnapshotTestingConfiguration: Sendable {
     /// The calendar for SwiftUI snapshots. Defaults to Gregorian when unspecified.
     public var calendar: Calendar?
 
+    /// How image snapshots handle animations. Defaults to ``Animations-swift.enum/disabled`` when
+    /// unspecified.
+    ///
+    /// See ``Animations-swift.enum`` for more information.
+    public var animations: Animations?
+
+    /// When image snapshots render. Defaults to ``Settling-swift.enum/immediately`` when
+    /// unspecified.
+    ///
+    /// See ``Settling-swift.enum`` for more information.
+    public var settling: Settling?
+
     public init(
         record: Record? = nil,
         diffTool: DiffTool? = nil,
@@ -142,13 +166,17 @@ public struct SnapshotTestingConfiguration: Sendable {
         referenceStorage: ReferenceStorage? = nil,
         locale: Locale? = nil,
         timeZone: TimeZone? = nil,
-        calendar: Calendar? = nil
+        calendar: Calendar? = nil,
+        animations: Animations? = nil,
+        settling: Settling? = nil
     ) {
+        self.animations = animations
         self.calendar = calendar
         self.diffTool = diffTool
         self.locale = locale
         self.record = record
         self.referenceStorage = referenceStorage
+        self.settling = settling
         self.snapshotNaming = snapshotNaming
         self.timeZone = timeZone
     }
@@ -202,6 +230,20 @@ public struct SnapshotTestingConfiguration: Sendable {
         return copy
     }
 
+    /// Returns a copy configured with the given animation handling.
+    public func usingAnimations(_ animations: Animations?) -> Self {
+        var copy = self
+        copy.animations = animations
+        return copy
+    }
+
+    /// Returns a copy configured with the given settling strategy.
+    public func usingSettling(_ settling: Settling?) -> Self {
+        var copy = self
+        copy.settling = settling
+        return copy
+    }
+
     fileprivate var resolved: Self {
         Self(
             record: record ?? Self.current?.record ?? _record,
@@ -210,7 +252,9 @@ public struct SnapshotTestingConfiguration: Sendable {
             referenceStorage: referenceStorage ?? Self.current?.referenceStorage,
             locale: locale ?? Self.current?.locale,
             timeZone: timeZone ?? Self.current?.timeZone,
-            calendar: calendar ?? Self.current?.calendar
+            calendar: calendar ?? Self.current?.calendar,
+            animations: animations ?? Self.current?.animations,
+            settling: settling ?? Self.current?.settling
         )
     }
 
@@ -230,6 +274,61 @@ public struct SnapshotTestingConfiguration: Sendable {
         calendar.locale = resolvedLocale
         calendar.timeZone = resolvedTimeZone
         return calendar
+    }
+
+    static var resolvedAnimations: Animations {
+        current?.animations ?? .disabled
+    }
+
+    static var resolvedSettling: Settling {
+        current?.settling ?? .immediately
+    }
+
+    /// How image snapshots handle animations.
+    ///
+    /// Animations are the most common source of flaky image snapshots: a snapshot taken while an
+    /// animation runs captures whichever frame is on screen at that moment. Animations are
+    /// ``disabled`` by default so that snapshots capture the final state.
+    ///
+    /// Animation handling applies to UIKit and SwiftUI image snapshots on iOS and tvOS, and to
+    /// SwiftUI image snapshots on every platform.
+    public enum Animations: Equatable, Sendable {
+        /// Captures the final state of animations.
+        ///
+        /// UIKit animations are disabled while the view is prepared, and Core Animation animations
+        /// still running when the snapshot is taken are removed so that layers render their final
+        /// values. SwiftUI animations, both explicit (`withAnimation`) and implicit
+        /// (`.animation(_:value:)`), are disabled.
+        case disabled
+
+        /// Leaves animations running, so snapshots capture whichever frame is on screen.
+        case enabled
+
+        /// Captures Core Animation animations, including UIKit animations, as they are the given
+        /// number of seconds after they begin.
+        ///
+        /// Use this to snapshot an animation at specific points, or to render endless animations,
+        /// like activity indicators and shimmer effects, the same way every time. SwiftUI animations
+        /// cannot be frozen and are disabled instead.
+        case frozen(at: TimeInterval)
+    }
+
+    /// When image snapshots render.
+    public enum Settling: Equatable, Sendable {
+        /// Renders once, after any settling delay.
+        case immediately
+
+        /// Renders repeatedly after any settling delay until the rendered image stays unchanged
+        /// `for` the given number of seconds, then uses the last render.
+        ///
+        /// Use this instead of guessing a settling delay for content that changes for a short time
+        /// after it appears, such as animations or asynchronously loaded content. Choose a quiet
+        /// period longer than any pause before the content starts changing. If the image still
+        /// changes `timeout` seconds after the first render, the last render is used. Keep the
+        /// timeout shorter than the snapshot assertion's timeout.
+        ///
+        /// Settling applies to UIKit and SwiftUI image snapshots on iOS and tvOS.
+        case untilStable(for: TimeInterval = 0.25, timeout: TimeInterval = 2)
     }
 
     /// The filename strategy for unnamed snapshots.

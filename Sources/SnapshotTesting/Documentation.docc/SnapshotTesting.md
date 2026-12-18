@@ -20,8 +20,8 @@ Powerfully flexible snapshot testing.
 
 ### Configuration
 
-- ``Testing/Trait/snapshots(record:diffTool:snapshotNaming:referenceStorage:locale:timeZone:calendar:)``
-- ``withSnapshotTesting(record:diffTool:snapshotNaming:referenceStorage:locale:timeZone:calendar:operation:)``
+- ``Testing/Trait/snapshots(record:diffTool:snapshotNaming:referenceStorage:locale:timeZone:calendar:animations:settling:)``
+- ``withSnapshotTesting(record:diffTool:snapshotNaming:referenceStorage:locale:timeZone:calendar:animations:settling:operation:)``
 - ``withSnapshotTesting(_:operation:)``
 - ``SnapshotTestingConfiguration``
 - ``accessedSnapshotPaths``

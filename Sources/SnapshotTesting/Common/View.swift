@@ -1065,7 +1065,9 @@
             prepare: (@MainActor @Sendable () -> Void)? = nil
         )
             -> Async<UIImage> {
+            let settling = SnapshotTestingConfiguration.resolvedSettling
             let initialFrame = view.frame
+            let animations = AnimationSuspension(SnapshotTestingConfiguration.resolvedAnimations, in: view.layer)
             let dispose = prepareView(
                 config: config,
                 drawHierarchyInKeyWindow: drawHierarchyInKeyWindow,
@@ -1087,34 +1089,175 @@
                         snapshot.run(callback)
                     } else {
                         addImagesForRenderedViews(view).sequence().run { views in
-                            callback(
-                                renderer(bounds: view.bounds, for: traits).image { ctx in
+                            let render: @MainActor @Sendable () -> UIImage = {
+                                animations.prepareForRendering()
+                                return renderer(bounds: view.bounds, for: traits).image { ctx in
                                     if drawHierarchyInKeyWindow {
                                         view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+                                    } else if animations.rendersPresentation {
+                                        // NB: Commit pending changes so the presentation layer reflects them.
+                                        CATransaction.flush()
+                                        (view.layer.presentation() ?? view.layer).render(in: ctx.cgContext)
                                     } else {
                                         view.layer.render(in: ctx.cgContext)
                                     }
                                 }
-                            )
-                            views.forEach { $0.removeFromSuperview() }
-                            view.frame = initialFrame
+                            }
+                            renderSettled(settling, render: render) { image in
+                                callback(image)
+                                views.forEach { $0.removeFromSuperview() }
+                                view.frame = initialFrame
+                            }
                         }
                     }
                 }
 
                 if settlingDelay > 0 {
-                    // NB: Use a run loop timer because the main queue does not drain while a synchronous
-                    //     Swift Testing test waits for the snapshot.
-                    let timer = Timer(timeInterval: settlingDelay, repeats: false) { _ in
-                        MainActor.assumeIsolated(takeSnapshot)
-                    }
-                    RunLoop.main.add(timer, forMode: .common)
+                    runOnMainRunLoop(after: settlingDelay, takeSnapshot)
                 } else {
                     takeSnapshot()
                 }
             }.map {
                 dispose()
+                animations.restore()
                 return $0
+            }
+        }
+
+        /// Runs `work` on the main run loop after `delay`.
+        @MainActor private func runOnMainRunLoop(
+            after delay: TimeInterval,
+            _ work: @escaping @MainActor @Sendable () -> Void
+        ) {
+            // NB: Use a run loop timer because the main queue does not drain while a synchronous
+            //     Swift Testing test waits for the snapshot.
+            let timer = Timer(timeInterval: delay, repeats: false) { _ in
+                MainActor.assumeIsolated(work)
+            }
+            RunLoop.main.add(timer, forMode: .common)
+        }
+
+        /// The time between renders while waiting for a view to stabilize.
+        private let stabilitySamplingInterval: TimeInterval = 0.05
+
+        /// Renders an image once, or until it stops changing when `settling` asks for it.
+        @MainActor private func renderSettled(
+            _ settling: SnapshotTestingConfiguration.Settling,
+            render: @escaping @MainActor @Sendable () -> UIImage,
+            completion: @escaping @MainActor @Sendable (UIImage) -> Void
+        ) {
+            let image = render()
+            guard case let .untilStable(quietPeriod, timeout) = settling else {
+                completion(image)
+                return
+            }
+            let now = Date()
+            renderUntilStable(
+                after: image,
+                unchangedSince: now,
+                quietPeriod: quietPeriod,
+                deadline: now.addingTimeInterval(timeout),
+                render: render,
+                completion: completion
+            )
+        }
+
+        @MainActor private func renderUntilStable(
+            after previous: UIImage,
+            unchangedSince: Date,
+            quietPeriod: TimeInterval,
+            deadline: Date,
+            render: @escaping @MainActor @Sendable () -> UIImage,
+            completion: @escaping @MainActor @Sendable (UIImage) -> Void
+        ) {
+            runOnMainRunLoop(after: stabilitySamplingInterval) {
+                let image = render()
+                let now = Date()
+                let unchangedSince = image.hasSamePixels(as: previous) ? unchangedSince : now
+                if now.timeIntervalSince(unchangedSince) >= quietPeriod || now >= deadline {
+                    completion(image)
+                } else {
+                    renderUntilStable(
+                        after: image,
+                        unchangedSince: unchangedSince,
+                        quietPeriod: quietPeriod,
+                        deadline: deadline,
+                        render: render,
+                        completion: completion
+                    )
+                }
+            }
+        }
+
+        private extension UIImage {
+            func hasSamePixels(as other: UIImage) -> Bool {
+                guard let data = cgImage?.dataProvider?.data,
+                      let otherData = other.cgImage?.dataProvider?.data else {
+                    return false
+                }
+                return (data as Data) == (otherData as Data)
+            }
+        }
+
+        /// Applies ``SnapshotTestingConfiguration/Animations-swift.enum`` to a view's layer tree while
+        /// it is snapshotted.
+        @MainActor private final class AnimationSuspension {
+            private let animations: SnapshotTestingConfiguration.Animations
+            private let layer: CALayer
+            private let areAnimationsEnabled: Bool
+            private let speed: Float
+            private let timeOffset: CFTimeInterval
+
+            /// Suspends animations before the view is hosted, so animations that start when it appears
+            /// are affected.
+            init(_ animations: SnapshotTestingConfiguration.Animations, in layer: CALayer) {
+                self.animations = animations
+                self.layer = layer
+                self.areAnimationsEnabled = UIView.areAnimationsEnabled
+                self.speed = layer.speed
+                self.timeOffset = layer.timeOffset
+                switch animations {
+                    case .disabled:
+                        UIView.setAnimationsEnabled(false)
+                    case .enabled:
+                        break
+                    case .frozen:
+                        // NB: Animations added to a stopped layer begin at its current time offset.
+                        layer.speed = 0
+                }
+            }
+
+            /// Whether rendering must draw the presentation layer, which reflects frozen animations,
+            /// instead of the model layer.
+            var rendersPresentation: Bool {
+                if case .frozen = animations {
+                    return true
+                }
+                return false
+            }
+
+            func prepareForRendering() {
+                switch animations {
+                    case .disabled:
+                        removeAllAnimations(from: layer)
+                    case .enabled:
+                        break
+                    case let .frozen(at: time):
+                        // NB: Commit pending animations first, because they begin when committed.
+                        CATransaction.flush()
+                        layer.timeOffset = timeOffset + time
+                }
+            }
+
+            func restore() {
+                UIView.setAnimationsEnabled(areAnimationsEnabled)
+                layer.speed = speed
+                layer.timeOffset = timeOffset
+            }
+
+            private func removeAllAnimations(from layer: CALayer) {
+                layer.removeAllAnimations()
+                layer.sublayers?.forEach(removeAllAnimations(from:))
             }
         }
 
