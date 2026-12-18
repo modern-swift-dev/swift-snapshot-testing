@@ -1058,11 +1058,25 @@ final class SnapshotTestingTests: BaseTestCase {
             )
 
             let directStrategy = Snapshotting<NSImage, NSImage>.image(isOpaque: true)
-            let translucentImage = NSImage(size: size)
-            translucentImage.lockFocus()
-            NSColor(red: 1, green: 0, blue: 0, alpha: 0.5).setFill()
-            NSBezierPath(rect: CGRect(origin: .zero, size: size)).fill()
-            translucentImage.unlockFocus()
+            // NB: Draw in sRGB rather than with `lockFocus`, which uses the main display's color
+            //     profile and makes the composite depend on the attached monitor.
+            let translucentContext = try XCTUnwrap(
+                CGContext(
+                    data: nil,
+                    width: Int(size.width),
+                    height: Int(size.height),
+                    bitsPerComponent: 8,
+                    bytesPerRow: 0,
+                    space: XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                )
+            )
+            translucentContext.setFillColor(red: 1, green: 0, blue: 0, alpha: 0.5)
+            translucentContext.fill(CGRect(origin: .zero, size: size))
+            let translucentImage = try NSImage(
+                cgImage: XCTUnwrap(translucentContext.makeImage()),
+                size: size
+            )
             let directImage = await capture(translucentImage, as: directStrategy)
             let directCGImage = try XCTUnwrap(
                 directImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
