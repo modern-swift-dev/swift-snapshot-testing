@@ -20,12 +20,18 @@ import XCTest
             asyncSnapshot: { value in
                 Async { callback in
                     let expectation = XCTestExpectation(description: "Wait")
-                    // NB: Use a run loop timer because the main queue does not drain while a synchronous
-                    //     Swift Testing test waits for the snapshot.
-                    let timer = Timer(timeInterval: duration, repeats: false) { _ in
+                    // NB: Use a timer on the current run loop, which `XCTWaiter` services. The main queue
+                    //     does not drain while a synchronous Swift Testing test waits for the snapshot,
+                    //     and on Linux such a test does not run on the main thread. Pass an explicit fire
+                    //     date because `Timer(timeInterval:repeats:block:)` fires immediately on Linux.
+                    let timer = Timer(
+                        fire: Date(timeIntervalSinceNow: duration),
+                        interval: 0,
+                        repeats: false
+                    ) { _ in
                         expectation.fulfill()
                     }
-                    RunLoop.main.add(timer, forMode: .common)
+                    RunLoop.current.add(timer, forMode: .common)
                     _ = XCTWaiter.wait(for: [expectation], timeout: duration + 1)
                     strategy.snapshot(value).run(callback)
                 }
