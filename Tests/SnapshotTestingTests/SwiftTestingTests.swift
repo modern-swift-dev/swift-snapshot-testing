@@ -1,4 +1,5 @@
 #if canImport(Testing)
+    import Foundation
     import SnapshotTesting
     import SnapshotTestingCustomDump
     import Testing
