@@ -575,7 +575,8 @@ final class SnapshotTestingTests: BaseTestCase {
                 view.addSubview(webView)
                 view.addSubview(skView)
 
-                assertSnapshot(of: view, as: .image, named: platform)
+                // NB: The first web view of a process can take several seconds to load on a busy machine.
+                assertSnapshot(of: view, as: .image, named: platform, options: .init(timeout: 30))
             }
         }
     #endif

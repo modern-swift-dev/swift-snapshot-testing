@@ -99,14 +99,15 @@
 
             func testUIKitSwiftUIPrepareRunsOnce() async {
                 let state = PrepareState()
-                Task { @MainActor in state.didSettle = true }
+                let settlingDelay = 0.01
+                let start = Date()
                 let strategy = Snapshotting<SwiftUI.Color, UIImage>.image(
                     layout: .fixed(width: 10, height: 10),
                     traits: .init(displayScale: 1),
-                    settlingDelay: 0.01,
+                    settlingDelay: settlingDelay,
                     prepare: {
                         state.callCount += 1
-                        state.didObserveSettling = state.didSettle
+                        state.didObserveSettling = Date().timeIntervalSince(start) >= settlingDelay
                     }
                 )
 
@@ -179,7 +180,6 @@
         var callCount = 0
         var didObserveLayout = false
         var didObserveSettling = false
-        var didSettle = false
     }
 
     @MainActor private final class SnapshotEnvironmentState {
