@@ -509,32 +509,7 @@ public struct SnapshotAssertionOptions: Sendable {
                 try fileManager.createDirectory(at: snapshotDirectoryUrl, withIntermediateDirectories: true)
             }
 
-            let tookSnapshot = XCTestExpectation(description: "Took snapshot")
-            var optionalDiffable: Format?
-            snapshotting.snapshot(try value()).run { b in
-                optionalDiffable = b
-                tookSnapshot.fulfill()
-            }
-            // NB: Most strategies complete synchronously, so only wait when the snapshot is still pending.
-            let result = optionalDiffable != nil
-                ? .completed
-                : XCTWaiter.wait(for: [tookSnapshot], timeout: options.timeout)
-            switch result {
-                case .completed:
-                    break
-                case .timedOut:
-                    return snapshotTimeoutMessage(timeout: options.timeout)
-                case .incorrectOrder,
-                     .invertedFulfillment,
-                     .interrupted:
-                    return "Couldn't snapshot value"
-                @unknown default:
-                    return "Couldn't snapshot value"
-            }
-
-            guard var diffable = optionalDiffable else {
-                return "Couldn't snapshot value"
-            }
+            var diffable = try takeSnapshot(of: value(), as: snapshotting, timeout: options.timeout)
 
             // NB: Encoding can be expensive (e.g. PNG), so encode the snapshot at most once.
             var cachedSnapshotData: Data?
@@ -840,14 +815,11 @@ public struct SnapshotAssertionOptions: Sendable {
     line: UInt = #line,
     column: UInt = #column
 ) async -> String? {
-    let snapshot: Format?
+    let snapshot: Format
     do {
-        snapshot = try await takeSnapshot(of: value(), as: snapshotting, timeout: options.timeout)
+        snapshot = try await takeSnapshotAsync(of: value(), as: snapshotting, timeout: options.timeout)
     } catch {
         return failureMessage(for: error)
-    }
-    guard let snapshot else {
-        return snapshotTimeoutMessage(timeout: options.timeout)
     }
     // NB: The snapshot is already taken, so verify it with a strategy that passes it through.
     return verifySnapshot(
@@ -865,57 +837,9 @@ public struct SnapshotAssertionOptions: Sendable {
 
 // MARK: - Private
 
-/// Takes a snapshot without blocking the main actor, or returns `nil` after `timeout` seconds.
-@MainActor private func takeSnapshot<Value, Format>(
-    of value: Value,
-    as snapshotting: Snapshotting<Value, Format>,
-    timeout: TimeInterval
-) async -> Format? {
-    let result = SnapshotResult<Format>()
-    let timeoutTask = Task { @MainActor in
-        guard (try? await Task.sleep(for: .seconds(timeout))) != nil else {
-            return
-        }
-        result.finish(nil)
-    }
-    defer { timeoutTask.cancel() }
-    await withCheckedContinuation { continuation in
-        result.continuation = continuation
-        snapshotting.snapshot(value).run { result.finish($0) }
-    }
-    return result.snapshot
-}
-
-/// Holds the outcome of a snapshot and resumes its continuation once, on the snapshot or on timeout.
-@MainActor private final class SnapshotResult<Format> {
-    var continuation: CheckedContinuation<Void, Never>?
-    private(set) var snapshot: Format?
-    private var isFinished = false
-
-    func finish(_ snapshot: Format?) {
-        guard !isFinished else {
-            return
-        }
-        isFinished = true
-        self.snapshot = snapshot
-        continuation?.resume()
-    }
-}
-
 // NB: `localizedDescription` hides the details of errors that do not conform to `LocalizedError`.
 private func failureMessage(for error: any Error) -> String {
     (error as? any LocalizedError)?.errorDescription ?? "Threw error: \(error)"
-}
-
-private func snapshotTimeoutMessage(timeout: TimeInterval) -> String {
-    """
-    Exceeded timeout of \(timeout) seconds waiting for snapshot.
-
-    This can happen when an asynchronously rendered view (like a web view) has not loaded. \
-    Ensure that every subview of the view hierarchy has loaded to avoid timeouts, or, if a \
-    timeout is unavoidable, consider setting the "timeout" parameter of "assertSnapshot" to \
-    a higher value.
-    """
 }
 
 private var counter: File.Counter {

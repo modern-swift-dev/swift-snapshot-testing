@@ -173,7 +173,7 @@
                 SimplySnapshotting.image(
                     options: options,
                     isOpaque: isOpaque
-                ).pullback { view in
+                ).throwingPullback { view in
                     let renderer = ImageRenderer(
                         content: MacSnapshottingView(layout: layout, content: view)
                             .snapshotTestingEnvironment()
@@ -185,7 +185,7 @@
                         }
                     }
                     guard let image = renderer.nsImage else {
-                        preconditionFailure("Could not render SwiftUI view as an image.")
+                        throw SnapshotError("Could not render SwiftUI view as an image. Make sure that its size is not zero.")
                     }
                     return image
                 }
@@ -246,14 +246,14 @@
                 layout: SwiftUISnapshotLayout = .sizeThatFits,
                 isOpaque: Bool = false
             ) -> Snapshotting {
-                SimplySnapshotting.image(options: options, scale: 1, isOpaque: isOpaque).pullback { view in
+                SimplySnapshotting.image(options: options, scale: 1, isOpaque: isOpaque).throwingPullback { view in
                     let renderer = ImageRenderer(
                         content: WatchSnapshottingView(layout: layout, content: view)
                             .snapshotTestingEnvironment()
                     )
                     renderer.scale = 1
                     guard let image = renderer.uiImage else {
-                        preconditionFailure("Could not render SwiftUI view as an image.")
+                        throw SnapshotError("Could not render SwiftUI view as an image. Make sure that its size is not zero.")
                     }
                     return image
                 }

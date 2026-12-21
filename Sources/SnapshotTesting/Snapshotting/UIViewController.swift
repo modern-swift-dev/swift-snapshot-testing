@@ -180,8 +180,8 @@
         ///    |    | <UIViewController>, state: disappeared, view: (view not loaded)
         /// ```
         static var hierarchy: Snapshotting {
-            Snapshotting<String, String>.lines.pullback { viewController in
-                let dispose = prepareView(
+            Snapshotting<String, String>.lines.throwingPullback { viewController in
+                let dispose = try prepareView(
                     config: .init(),
                     drawHierarchyInKeyWindow: false,
                     traits: .init(),
@@ -191,7 +191,7 @@
                 defer { dispose() }
                 let hierarchy = viewController.perform(Selector(("_printHierarchy"))).retain().takeUnretainedValue()
                 guard let hierarchy = hierarchy as? String else {
-                    preconditionFailure("Expected _printHierarchy to return a string")
+                    throw SnapshotError("Expected _printHierarchy to return a string.")
                 }
                 return purgePointers(hierarchy)
             }
@@ -216,8 +216,8 @@
             traits: UITraitCollection = .init()
         )
             -> Snapshotting {
-            SimplySnapshotting.lines.pullback { viewController in
-                let dispose = prepareView(
+            SimplySnapshotting.lines.throwingPullback { viewController in
+                let dispose = try prepareView(
                     config: .init(
                         safeArea: config.safeArea, size: size ?? config.size, traits: config.traits
                     ),
@@ -230,7 +230,7 @@
                 let description = viewController.view.perform(Selector(("recursiveDescription"))).retain()
                     .takeUnretainedValue()
                 guard let description = description as? String else {
-                    preconditionFailure("Expected recursiveDescription to return a string")
+                    throw SnapshotError("Expected recursiveDescription to return a string.")
                 }
                 return purgePointers(description)
             }

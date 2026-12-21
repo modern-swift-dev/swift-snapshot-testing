@@ -29,22 +29,23 @@
                 isOpaque: isOpaque
             ).asyncPullback { view in
                 let initialSize = view.frame.size
-                if let size {
-                    view.frame.size = size
+                let renderedSize = size ?? initialSize
+                guard renderedSize.width > 0, renderedSize.height > 0 else {
+                    return Async(catching: {
+                        throw SnapshotError("View not renderable to image at size \(renderedSize). Set an explicit size in the test.")
+                    })
                 }
-                guard view.frame.width > 0, view.frame.height > 0 else {
-                    fatalError("View not renderable to image at size \(view.frame.size)")
-                }
+                view.frame.size = renderedSize
                 view.layoutSubtreeIfNeeded()
                 prepare?()
                 return view.snapshot
-                    ?? Async { callback in
-                        addImagesForRenderedViews(view).sequence().run { views in
-                            callback(snapshotImage(view))
-                            views.forEach { $0.removeFromSuperview() }
+                    ?? Async(start: { completion in
+                        addImagesForRenderedViews(view).sequence().start { result in
+                            completion(Result { _ = try result.get(); return try snapshotImage(view) })
+                            _ = result.map { views in views.forEach { $0.removeFromSuperview() } }
                             view.frame.size = initialSize
                         }
-                    }
+                    })
             }
         }
 
@@ -80,23 +81,21 @@
         ///   [   AF      LU ] h=--- v=--- NSButtonTextField "Push Me" f=(10,6,57,16) b=(-)
         /// ```
         static var recursiveDescription: Snapshotting {
-            SimplySnapshotting.lines.pullback { view in
+            SimplySnapshotting.lines.throwingPullback { view in
                 let description = view.perform(Selector(("_subtreeDescription"))).retain().takeUnretainedValue()
                 guard let description = description as? String else {
-                    preconditionFailure("Expected _subtreeDescription to return a string")
+                    throw SnapshotError("Expected _subtreeDescription to return a string.")
                 }
                 return purgePointers(description)
             }
         }
     }
 
-    @MainActor func snapshotImage(_ view: NSView) -> NSImage {
+    @MainActor func snapshotImage(_ view: NSView) throws -> NSImage {
         let proxy = NSView(frame: view.bounds)
-        let bitmapRep = withScaledWindow(proxy) {
-            guard let representation = proxy.bitmapImageRepForCachingDisplay(in: proxy.bounds) else {
-                preconditionFailure("Could not create bitmap representation")
-            }
-            return representation
+        let bitmapRep = withScaledWindow(proxy) { proxy.bitmapImageRepForCachingDisplay(in: proxy.bounds) }
+        guard let bitmapRep else {
+            throw SnapshotError("Could not render an image of size \(view.bounds.size).")
         }
         view.cacheDisplay(in: view.bounds, to: bitmapRep)
         let image = NSImage(size: view.bounds.size)
@@ -107,8 +106,8 @@
     @MainActor func snapshotImage(
         size: CGSize,
         drawing: @escaping @MainActor () -> Void
-    ) -> NSImage {
-        snapshotImage(SnapshotDrawingView(size: size, drawing: drawing))
+    ) throws -> NSImage {
+        try snapshotImage(SnapshotDrawingView(size: size, drawing: drawing))
     }
 
     @MainActor private final class SnapshotDrawingView: NSView {

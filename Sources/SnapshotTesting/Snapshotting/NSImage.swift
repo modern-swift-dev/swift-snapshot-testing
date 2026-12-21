@@ -73,10 +73,8 @@
             options: ImageSnapshotOptions = .init(),
             isOpaque: Bool = false
         ) -> Snapshotting {
-            .init(
-                pathExtension: "png",
-                diffing: .image(options: options),
-                snapshot: { image in
+            Snapshotting(pathExtension: "png", diffing: .image(options: options))
+                .throwingPullback { image in
                     let pixelSize = CGSize(width: image.size.width * 2, height: image.size.height * 2)
                     let snapshot: NSImage =
                         if let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
@@ -84,13 +82,12 @@
                         CGFloat(cgImage.height) >= pixelSize.height {
                             image
                         } else {
-                            snapshotImage(size: image.size) {
+                            try snapshotImage(size: image.size) {
                                 image.draw(in: NSRect(origin: .zero, size: image.size))
                             }
                         }
-                    return isOpaque ? opaqueImage(snapshot) : snapshot
+                    return isOpaque ? try opaqueImage(snapshot) : snapshot
                 }
-            )
         }
 
         @available(*, deprecated, message: "Use image(options:isOpaque:) instead") static func image(
@@ -105,9 +102,9 @@
         }
     }
 
-    @MainActor private func opaqueImage(_ image: NSImage) -> NSImage {
+    @MainActor private func opaqueImage(_ image: NSImage) throws -> NSImage {
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            preconditionFailure("Could not create an opaque image.")
+            throw SnapshotError("Could not create an opaque image.")
         }
         let colorSpace = cgImage.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
             ?? CGColorSpaceCreateDeviceRGB()
@@ -124,13 +121,13 @@
             space: colorSpace,
             bitmapInfo: bitmapInfo.rawValue
         ) else {
-            preconditionFailure("Could not create an opaque image context.")
+            throw SnapshotError("Could not create an opaque image context.")
         }
         context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
         guard let opaqueCGImage = context.makeImage() else {
-            preconditionFailure("Could not create an opaque image.")
+            throw SnapshotError("Could not create an opaque image.")
         }
         return NSImage(cgImage: opaqueCGImage, size: image.size)
     }

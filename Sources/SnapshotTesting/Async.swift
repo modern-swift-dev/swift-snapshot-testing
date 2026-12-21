@@ -16,6 +16,9 @@
 public struct Async<Value>: Sendable {
     public let run: @MainActor @Sendable (@escaping @MainActor @Sendable (Value) -> Void) -> Void
 
+    /// Runs the operation like ``run``, but reports a failure instead of stopping the process.
+    let start: @MainActor @Sendable (@escaping @MainActor @Sendable (Result<Value, any Error>) -> Void) -> Void
+
     /// Creates an asynchronous operation.
     ///
     /// - Parameters:
@@ -26,13 +29,39 @@ public struct Async<Value>: Sendable {
         ) -> Void
     ) {
         self.run = run
+        self.start = { completion in run { completion(.success($0)) } }
+    }
+
+    /// Creates an asynchronous operation that can fail.
+    init(
+        start: @escaping @MainActor @Sendable (
+            _ completion: @escaping @MainActor @Sendable (Result<Value, any Error>) -> Void
+        ) -> Void
+    ) {
+        self.start = start
+        self.run = { callback in
+            start { result in
+                switch result {
+                    case let .success(value):
+                        callback(value)
+                    case let .failure(error):
+                        fatalError("\(error)")
+                }
+            }
+        }
     }
 
     /// Wraps a pure value in an asynchronous operation.
     ///
     /// - Parameter value: A value to be wrapped in an asynchronous operation.
     @MainActor public init(value: Value) {
-        self.init { callback in callback(value) }
+        self.init(run: { callback in callback(value) })
+    }
+
+    /// Wraps the outcome of a throwing function in an asynchronous operation.
+    @MainActor init(catching body: () throws -> Value) {
+        let result = Result(catching: body)
+        self.init(start: { completion in completion(result) })
     }
 
     /// Transforms an `Async<Value>` into an `Async<NewValue>` with a function `(Value) -> NewValue`.
@@ -41,8 +70,8 @@ public struct Async<Value>: Sendable {
     public func map<NewValue>(
         _ transform: @escaping @MainActor @Sendable (Value) -> NewValue
     ) -> Async<NewValue> {
-        .init { callback in
-            self.run { value in callback(transform(value)) }
-        }
+        Async<NewValue>(start: { completion in
+            self.start { result in completion(result.map { transform($0) }) }
+        })
     }
 }

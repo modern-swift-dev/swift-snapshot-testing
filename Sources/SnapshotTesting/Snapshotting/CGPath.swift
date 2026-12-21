@@ -28,14 +28,14 @@
         ) -> Snapshotting {
             SimplySnapshotting.image(
                 options: options
-            ).pullback { path in
+            ).throwingPullback { path in
                 let bounds = path.boundingBoxOfPath
                 var transform = CGAffineTransform(translationX: -bounds.origin.x, y: -bounds.origin.y)
                 guard let path = path.copy(using: &transform) else {
-                    preconditionFailure("Could not copy path")
+                    throw SnapshotError("Could not copy path.")
                 }
 
-                return snapshotImage(size: bounds.size) {
+                return try snapshotImage(size: bounds.size) {
                     guard let context = NSGraphicsContext.current?.cgContext else {
                         preconditionFailure("Expected a graphics context while drawing a path")
                     }

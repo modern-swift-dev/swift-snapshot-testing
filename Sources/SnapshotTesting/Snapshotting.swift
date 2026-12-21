@@ -97,14 +97,24 @@ public struct Snapshotting<Value, Format>: Sendable {
             pathExtension: self.pathExtension,
             diffing: self.diffing
         ) { newValue in
-            .init { callback in
-                transform(newValue).run { value in
-                    self.snapshot(value).run { snapshot in
-                        callback(snapshot)
+            Async<Format>(start: { completion in
+                transform(newValue).start { result in
+                    switch result {
+                        case let .success(value):
+                            self.snapshot(value).start(completion)
+                        case let .failure(error):
+                            completion(.failure(error))
                     }
                 }
-            }
+            })
         }
+    }
+
+    /// Pulls a strategy back along a function that can fail.
+    func throwingPullback<NewValue>(
+        _ transform: @escaping @MainActor @Sendable (_ otherValue: NewValue) throws -> Value
+    ) -> Snapshotting<NewValue, Format> {
+        asyncPullback { newValue in Async(catching: { try transform(newValue) }) }
     }
 }
 

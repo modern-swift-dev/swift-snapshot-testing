@@ -26,19 +26,16 @@ public extension Snapshotting where Format == String {
             .sortedKeys
         ]
 
-        var snapshotting = SimplySnapshotting.lines.pullback { (data: Value) in
-            do {
-                let json = try JSONSerialization.data(
-                    withJSONObject: data,
-                    options: options
-                )
-                guard let string = String(bytes: json, encoding: .utf8) else {
-                    preconditionFailure("Expected JSONSerialization to produce UTF-8")
-                }
-                return string
-            } catch {
-                preconditionFailure("Could not serialize value as JSON: \(error)")
+        var snapshotting = SimplySnapshotting.lines.throwingPullback { (data: Value) in
+            // NB: `data(withJSONObject:)` raises an Objective-C exception for invalid objects.
+            guard JSONSerialization.isValidJSONObject(data) else {
+                throw SnapshotError("Could not serialize value of type '\(Value.self)' as JSON.")
             }
+            let json = try JSONSerialization.data(withJSONObject: data, options: options)
+            guard let string = String(bytes: json, encoding: .utf8) else {
+                throw SnapshotError("Expected JSONSerialization to produce UTF-8.")
+            }
+            return string
         }
         snapshotting.pathExtension = "json"
         return snapshotting

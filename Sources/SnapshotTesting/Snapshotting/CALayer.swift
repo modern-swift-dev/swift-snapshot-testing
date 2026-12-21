@@ -29,12 +29,12 @@
             SimplySnapshotting.image(
                 options: options,
                 isOpaque: isOpaque
-            ).pullback { layer in
+            ).throwingPullback { layer in
                 let image = NSImage(size: layer.bounds.size)
                 image.lockFocus()
                 defer { image.unlockFocus() }
                 guard let context = NSGraphicsContext.current?.cgContext else {
-                    preconditionFailure("Expected a graphics context after locking focus")
+                    throw SnapshotError("Could not render a layer of size \(layer.bounds.size).")
                 }
                 layer.setNeedsLayout()
                 layer.layoutIfNeeded()

@@ -29,15 +29,15 @@ public typealias PropertyListDecoder = Foundation.PropertyListDecoder
     ///
     /// - Parameter encoder: A JSON encoder.
     static func json(_ encoder: JSONEncoder) -> Snapshotting {
-        var snapshotting = SimplySnapshotting.lines.pullback { (encodable: Value) in
+        var snapshotting = SimplySnapshotting.lines.throwingPullback { (encodable: Value) in
             do {
                 let data = try encoder.encode(encodable)
                 guard let string = String(bytes: data, encoding: .utf8) else {
-                    fatalError("JSONEncoder must produce UTF-8 data")
+                    throw SnapshotError("JSONEncoder must produce UTF-8 data")
                 }
                 return string
             } catch {
-                fatalError("Failed to encode JSON: \(error)")
+                throw SnapshotError("Failed to encode JSON: \(error)")
             }
         }
         snapshotting.pathExtension = "json"
@@ -79,15 +79,15 @@ public typealias PropertyListDecoder = Foundation.PropertyListDecoder
     ///
     /// - Parameter encoder: A property list encoder.
     static func plist(_ encoder: PropertyListEncoder) -> Snapshotting {
-        var snapshotting = SimplySnapshotting.lines.pullback { (encodable: Value) in
+        var snapshotting = SimplySnapshotting.lines.throwingPullback { (encodable: Value) in
             do {
                 let data = try encoder.encode(encodable)
                 guard let string = String(bytes: data, encoding: .utf8) else {
-                    fatalError("PropertyListEncoder must produce UTF-8 data")
+                    throw SnapshotError("PropertyListEncoder must produce UTF-8 data")
                 }
                 return string
             } catch {
-                fatalError("Failed to encode property list: \(error)")
+                throw SnapshotError("Failed to encode property list: \(error)")
             }
         }
         snapshotting.pathExtension = "plist"

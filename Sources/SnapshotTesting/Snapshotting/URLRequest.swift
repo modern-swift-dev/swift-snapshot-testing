@@ -75,13 +75,13 @@
         /// ```
         ///
         /// Non-UTF-8 bodies are represented as Base64 text that is decoded and piped to cURL.
-        static let curl = SimplySnapshotting.lines.pullback { (request: URLRequest) in
+        static let curl = SimplySnapshotting.lines.throwingPullback { (request: URLRequest) in
 
             var components = ["curl"]
 
             // HTTP Method
             guard let httpMethod = request.httpMethod else {
-                fatalError("URLRequest must have an HTTP method")
+                throw SnapshotError("URLRequest must have an HTTP method.")
             }
             switch httpMethod {
                 case "GET": break
@@ -93,7 +93,7 @@
             if let headers = request.allHTTPHeaderFields {
                 for field in headers.keys.sorted() where field != "Cookie" {
                     guard let value = headers[field] else {
-                        fatalError("URLRequest header missing value")
+                        throw SnapshotError("URLRequest header missing value.")
                     }
                     components.append("--header \(shellQuoted("\(field): \(value)"))")
                 }
@@ -117,7 +117,7 @@
 
             // URL
             guard let url = request.url, let sortedURL = url.sortingQueryItems() else {
-                fatalError("URLRequest must have a valid URL")
+                throw SnapshotError("URLRequest must have a valid URL.")
             }
             components.append(shellQuoted(sortedURL.absoluteString))
 

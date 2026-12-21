@@ -23,13 +23,13 @@
         static func image(options: ImageSnapshotOptions = .init()) -> Snapshotting {
             SimplySnapshotting.image(
                 options: options
-            ).pullback { path in
+            ).throwingPullback { path in
                 // Move path info frame:
                 let bounds = path.bounds
                 let transform = AffineTransform(translationByX: -bounds.origin.x, byY: -bounds.origin.y)
                 path.transform(using: transform)
 
-                return snapshotImage(size: path.bounds.size) {
+                return try snapshotImage(size: path.bounds.size) {
                     path.fill()
                 }
             }

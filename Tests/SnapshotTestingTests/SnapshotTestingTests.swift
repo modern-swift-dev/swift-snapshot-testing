@@ -630,9 +630,9 @@ final class SnapshotTestingTests: BaseTestCase {
         #endif
     }
 
-    func testSnapshotImageRunsOnMainThread() async {
+    func testSnapshotImageRunsOnMainThread() async throws {
         #if os(macOS)
-            _ = snapshotImage(size: CGSize(width: 1, height: 1)) {
+            _ = try snapshotImage(size: CGSize(width: 1, height: 1)) {
                 XCTAssertTrue(Thread.isMainThread)
             }
         #endif
@@ -1906,7 +1906,7 @@ final class SnapshotTestingTests: BaseTestCase {
             }
 
             let viewController = UIViewController()
-            let dispose = prepareView(
+            let dispose = try prepareView(
                 config: .init(),
                 drawHierarchyInKeyWindow: false,
                 traits: .init(),

@@ -88,61 +88,11 @@ import XCTest
     withSnapshotTesting(record: record) {
         let _: Void = installTestObserver
         do {
-            var actual: String?
-            let expectation = XCTestExpectation()
-            if let value = try value() {
-                snapshotting.snapshot(value).run {
-                    actual = $0
-                    expectation.fulfill()
-                }
-                // NB: Most strategies complete synchronously, so only wait when the snapshot is still pending.
-                let result = actual != nil
-                    ? .completed
-                    : XCTWaiter.wait(for: [expectation], timeout: options.timeout)
-                switch result {
-                    case .completed:
-                        break
-                    case .timedOut:
-                        recordIssue(
-                            """
-                            Exceeded timeout of \(options.timeout) seconds waiting for snapshot.
-
-                            This can happen when an asynchronously loaded value (like a network response) has not \
-                            loaded. If a timeout is unavoidable, consider increasing
-                            "InlineSnapshotAssertionOptions.timeout".
-                            """,
-                            fileID: fileID,
-                            filePath: filePath,
-                            line: line,
-                            column: column
-                        )
-                        return
-                    case .incorrectOrder,
-                         .interrupted,
-                         .invertedFulfillment:
-                        recordIssue(
-                            "Couldn't snapshot value",
-                            fileID: fileID,
-                            filePath: filePath,
-                            line: line,
-                            column: column
-                        )
-                        return
-                    @unknown default:
-                        recordIssue(
-                            "Couldn't snapshot value",
-                            fileID: fileID,
-                            filePath: filePath,
-                            line: line,
-                            column: column
-                        )
-                        return
-                }
-            }
+            let actual = try value().map { try takeSnapshot(of: $0, as: snapshotting, timeout: options.timeout) }
             let expected = expected?()
             func recordSnapshot() {
                 // NB: Write snapshot state before calling `XCTFail` in case `continueAfterFailure = false`
-                inlineSnapshotState.withLock { [actual] in
+                inlineSnapshotState.withLock {
                     $0[File(path: filePath), default: []].append(
                         InlineSnapshot(
                             expected: expected,
@@ -217,6 +167,20 @@ import XCTest
                 failureMessage,
                 fileID: fileID,
                 file: filePath,
+                line: line,
+                column: column
+            )
+        } catch is SnapshotTimeoutError {
+            recordIssue(
+                """
+                Exceeded timeout of \(options.timeout) seconds waiting for snapshot.
+
+                This can happen when an asynchronously loaded value (like a network response) has not \
+                loaded. If a timeout is unavoidable, consider increasing
+                "InlineSnapshotAssertionOptions.timeout".
+                """,
+                fileID: fileID,
+                filePath: filePath,
                 line: line,
                 column: column
             )

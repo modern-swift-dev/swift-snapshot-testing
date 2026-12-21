@@ -195,11 +195,8 @@
                 scale: CGFloat? = nil,
                 isOpaque: Bool = false
             ) -> Snapshotting {
-                .init(
-                    pathExtension: "png",
-                    diffing: .image(options: options, scale: scale),
-                    snapshot: { isOpaque ? opaqueImage($0) : $0 }
-                )
+                Snapshotting(pathExtension: "png", diffing: .image(options: options, scale: scale))
+                    .throwingPullback { isOpaque ? try opaqueImage($0) : $0 }
             }
 
             @available(*, deprecated, message: "Use image(options:scale:isOpaque:) instead")
@@ -224,15 +221,15 @@
                 isOpaque: Bool = false,
                 orientationComparison: UIImage.OrientationComparison = .ignored
             ) -> Snapshotting {
-                .init(
+                Snapshotting(
                     pathExtension: "png",
                     diffing: .image(
                         options: options,
                         scale: scale,
                         orientationComparison: orientationComparison
-                    ),
-                    snapshot: { isOpaque ? opaqueImage($0) : $0 }
+                    )
                 )
+                .throwingPullback { isOpaque ? try opaqueImage($0) : $0 }
             }
 
             @available(*, deprecated, message: "Use image(options:scale:isOpaque:orientationComparison:) instead") static func image(
@@ -266,7 +263,7 @@
         }
     #endif
 
-    @MainActor private func opaqueImage(_ image: UIImage) -> UIImage {
+    @MainActor private func opaqueImage(_ image: UIImage) throws -> UIImage {
         let cgImage: CGImage?
         #if canImport(CoreImage)
             cgImage = image.cgImage ?? image.ciImage.flatMap {
@@ -276,7 +273,7 @@
             cgImage = image.cgImage
         #endif
         guard let cgImage else {
-            preconditionFailure("Could not create an opaque image.")
+            throw SnapshotError("Could not create an opaque image.")
         }
         let colorSpace = cgImage.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
             ?? CGColorSpaceCreateDeviceRGB()
@@ -293,13 +290,13 @@
             space: colorSpace,
             bitmapInfo: bitmapInfo.rawValue
         ) else {
-            preconditionFailure("Could not create an opaque image context.")
+            throw SnapshotError("Could not create an opaque image context.")
         }
         context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
         guard let opaqueCGImage = context.makeImage() else {
-            preconditionFailure("Could not create an opaque image.")
+            throw SnapshotError("Could not create an opaque image.")
         }
         return UIImage(cgImage: opaqueCGImage, scale: image.scale, orientation: image.imageOrientation)
     }

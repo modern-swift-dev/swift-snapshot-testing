@@ -860,25 +860,27 @@
         return view.snapshot
             .map { async in
                 [
-                    Async { callback in
-                        async.run { image in
+                    Async(start: { completion in
+                        async.start { result in
                             #if os(iOS)
                                 if let superview, let index, view.superview !== superview {
                                     superview.insertSubview(view, at: index)
                                     view.frame = frame
                                 }
                             #endif
-                            let imageView = ImageView()
-                            imageView.image = image
-                            imageView.frame = view.frame
-                            #if os(macOS)
-                                view.superview?.addSubview(imageView, positioned: .above, relativeTo: view)
-                            #elseif os(iOS) || os(tvOS)
-                                view.superview?.insertSubview(imageView, aboveSubview: view)
-                            #endif
-                            callback(imageView)
+                            completion(result.map { image in
+                                let imageView = ImageView()
+                                imageView.image = image
+                                imageView.frame = view.frame
+                                #if os(macOS)
+                                    view.superview?.addSubview(imageView, positioned: .above, relativeTo: view)
+                                #elseif os(iOS) || os(tvOS)
+                                    view.superview?.insertSubview(imageView, aboveSubview: view)
+                                #endif
+                                return imageView
+                            })
                         }
-                    }
+                    })
                 ]
             }
             ?? view.subviews.flatMap(addImagesForRenderedViews)
@@ -900,35 +902,35 @@
             if let scnView = self as? SCNView {
                 return Async(value: inWindow { scnView.snapshot() })
             } else if let skView = self as? SKView {
-                let cgImage = inWindow {
-                    guard let scene = skView.scene, let texture = skView.texture(from: scene) else {
-                        fatalError("Unable to create SKView snapshot texture.")
+                let cgImage = inWindow { skView.scene.flatMap { skView.texture(from: $0) }?.cgImage() }
+                return Async(catching: {
+                    guard let cgImage else {
+                        throw SnapshotError("Could not render an SKView. Make sure that it presents a scene.")
                     }
-                    return texture.cgImage()
-                }
-                #if os(macOS)
-                    let image = Image(cgImage: cgImage, size: skView.bounds.size)
-                #elseif os(iOS) || os(tvOS)
-                    let image = Image(cgImage: cgImage)
-                #endif
-                return Async(value: image)
+                    #if os(macOS)
+                        return Image(cgImage: cgImage, size: skView.bounds.size)
+                    #elseif os(iOS) || os(tvOS)
+                        return Image(cgImage: cgImage)
+                    #endif
+                })
             }
             #if os(iOS) || os(macOS)
                 if let wkWebView = self as? WKWebView {
-                    return Async<Image> { callback in
+                    return Async<Image>(start: { completion in
                         let work: @MainActor @Sendable () -> Void = {
                             inWindow {
                                 guard wkWebView.frame.width != 0, wkWebView.frame.height != 0 else {
-                                    callback(Image())
+                                    completion(.success(Image()))
                                     return
                                 }
                                 let configuration = WKSnapshotConfiguration()
                                 configuration.afterScreenUpdates = false
-                                wkWebView.takeSnapshot(with: configuration) { image, _ in
+                                wkWebView.takeSnapshot(with: configuration) { image, error in
                                     guard let image else {
-                                        fatalError("WKWebView snapshot did not return an image.")
+                                        completion(.failure(error ?? SnapshotError("WKWebView snapshot did not return an image.")))
+                                        return
                                     }
-                                    callback(image)
+                                    completion(.success(image))
                                 }
                             }
                         }
@@ -938,7 +940,7 @@
                         } else {
                             work()
                         }
-                    }
+                    })
                 }
             #endif
             return nil
@@ -1010,7 +1012,11 @@
             traits: UITraitCollection,
             view: UIView,
             viewController: UIViewController
-        ) -> @MainActor () -> Void {
+        ) throws -> @MainActor () -> Void {
+            let keyWindow = drawHierarchyInKeyWindow ? getKeyWindow() : nil
+            guard !drawHierarchyInKeyWindow || keyWindow != nil else {
+                throw SnapshotError("'drawHierarchyInKeyWindow' requires tests to be run in a host application.")
+            }
             let size = config.size ?? viewController.view.frame.size
             view.frame.size = size
             if view != viewController.view {
@@ -1020,10 +1026,7 @@
             let traits = UITraitCollection.merging([config.traits, traits])
             let window: UIWindow
             let dispose: @MainActor () -> Void
-            if drawHierarchyInKeyWindow {
-                guard let keyWindow = getKeyWindow() else {
-                    fatalError("'drawHierarchyInKeyWindow' requires tests to be run in a host application")
-                }
+            if let keyWindow {
                 window = keyWindow
                 let originalFrame = window.frame
                 window.frame.size = size
@@ -1068,13 +1071,19 @@
             let settling = SnapshotTestingConfiguration.resolvedSettling
             let initialFrame = view.frame
             let animations = AnimationSuspension(SnapshotTestingConfiguration.resolvedAnimations, in: view.layer)
-            let dispose = prepareView(
-                config: config,
-                drawHierarchyInKeyWindow: drawHierarchyInKeyWindow,
-                traits: traits,
-                view: view,
-                viewController: viewController
-            )
+            let dispose: @MainActor () -> Void
+            do {
+                dispose = try prepareView(
+                    config: config,
+                    drawHierarchyInKeyWindow: drawHierarchyInKeyWindow,
+                    traits: traits,
+                    view: view,
+                    viewController: viewController
+                )
+            } catch {
+                animations.restore()
+                return Async(catching: { throw error })
+            }
             // NB: Avoid key-window safe area influence.
             if drawHierarchyInKeyWindow, config.safeArea == .zero {
                 let directionalLayoutMargins = view.directionalLayoutMargins
@@ -1082,13 +1091,26 @@
                 view.directionalLayoutMargins = directionalLayoutMargins
             }
 
-            return Async { callback in
+            return Async(start: { completion in
+                let finish: @MainActor @Sendable (Result<UIImage, any Error>) -> Void = { result in
+                    dispose()
+                    animations.restore()
+                    completion(result)
+                }
                 let takeSnapshot: @MainActor @Sendable () -> Void = {
                     prepare?()
                     if let snapshot = view.snapshot {
-                        snapshot.run(callback)
+                        snapshot.start(finish)
                     } else {
-                        addImagesForRenderedViews(view).sequence().run { views in
+                        addImagesForRenderedViews(view).sequence().start { result in
+                            let views: [View]
+                            switch result {
+                                case let .success(renderedViews):
+                                    views = renderedViews
+                                case let .failure(error):
+                                    finish(.failure(error))
+                                    return
+                            }
                             let render: @MainActor @Sendable () -> UIImage = {
                                 animations.prepareForRendering()
                                 return renderer(bounds: view.bounds, for: traits).image { ctx in
@@ -1104,7 +1126,7 @@
                                 }
                             }
                             renderSettled(settling, render: render) { image in
-                                callback(image)
+                                finish(.success(image))
                                 views.forEach { $0.removeFromSuperview() }
                                 view.frame = initialFrame
                             }
@@ -1117,11 +1139,7 @@
                 } else {
                     takeSnapshot()
                 }
-            }.map {
-                dispose()
-                animations.restore()
-                return $0
-            }
+            })
         }
 
         /// Runs `work` on the main run loop after `delay`.
@@ -1425,26 +1443,22 @@
 #endif
 
 extension Array {
+    /// Runs every operation, and completes with all values or with the first failure.
     @MainActor func sequence<A>() -> Async<[A]> where Element == Async<A> {
         guard !self.isEmpty else {
             return Async(value: [])
         }
-        return Async<[A]> { callback in
-            var result = [A?](repeating: nil, count: self.count)
-            result.reserveCapacity(self.count)
-            var count = 0
+        return Async<[A]>(start: { completion in
+            var results = [Result<A, any Error>?](repeating: nil, count: self.count)
             for (idx, async) in zip(self.indices, self) {
-                async.run {
-                    result[idx] = $0
-                    count += 1
-                    if count == self.count {
-                        guard let values = result as? [A] else {
-                            fatalError("Async sequence completed without all values.")
-                        }
-                        callback(values)
+                async.start {
+                    results[idx] = $0
+                    let finished = results.compactMap(\.self)
+                    if finished.count == self.count {
+                        completion(Result { try finished.map { try $0.get() } })
                     }
                 }
             }
-        }
+        })
     }
 }

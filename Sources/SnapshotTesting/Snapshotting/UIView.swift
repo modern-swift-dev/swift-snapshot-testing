@@ -104,8 +104,8 @@
             traits: UITraitCollection = .init()
         )
             -> Snapshotting {
-            SimplySnapshotting.lines.pullback { view in
-                let dispose = prepareView(
+            SimplySnapshotting.lines.throwingPullback { view in
+                let dispose = try prepareView(
                     config: .init(safeArea: .zero, size: size ?? view.frame.size, traits: traits),
                     drawHierarchyInKeyWindow: false,
                     traits: .init(),
@@ -115,7 +115,7 @@
                 defer { dispose() }
                 let description = view.perform(Selector(("recursiveDescription"))).retain().takeUnretainedValue()
                 guard let description = description as? String else {
-                    preconditionFailure("Expected recursiveDescription to return a string")
+                    throw SnapshotError("Expected recursiveDescription to return a string.")
                 }
                 return purgePointers(description)
             }
