@@ -65,6 +65,29 @@
             }
         #endif
 
+        #if os(macOS) || os(Linux)
+            @MainActor func testCurlPreservesBinaryBody() async throws {
+                let body = Data([0xFF, 0x00, 0x80, 0x0A])
+                var request = URLRequest(url: try XCTUnwrap(URL(string: "https://example.com")))
+                request.httpMethod = "POST"
+                request.httpBody = body
+                let command = try snapshot(request, as: .curl)
+                XCTAssertTrue(command.contains("--data-binary @-"))
+
+                // Replace curl with a body printer: no network request is made.
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/bin/sh")
+                process.arguments = ["-c", "curl() { cat; };\n" + command]
+                let output = Pipe()
+                process.standardOutput = output
+                try process.run()
+                let data = output.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                XCTAssertEqual(process.terminationStatus, 0)
+                XCTAssertEqual(data, body)
+            }
+        #endif
+
         @MainActor private func snapshot(
             _ request: URLRequest,
             as strategy: Snapshotting<URLRequest, String>

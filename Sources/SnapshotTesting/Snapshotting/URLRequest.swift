@@ -73,6 +73,8 @@
         ///   --data 'pricing[billing]=monthly&pricing[lane]=individual' \
         ///   "https://www.pointfree.co/subscribe"
         /// ```
+        ///
+        /// Non-UTF-8 bodies are represented as Base64 text that is decoded and piped to cURL.
         static let curl = SimplySnapshotting.lines.pullback { (request: URLRequest) in
 
             var components = ["curl"]
@@ -98,9 +100,14 @@
             }
 
             // Body
-            if let httpBodyData = request.httpBody,
-               let httpBody = String(data: httpBodyData, encoding: .utf8) {
-                components.append("--data \(shellQuoted(httpBody))")
+            if let httpBodyData = request.httpBody {
+                if let httpBody = String(data: httpBodyData, encoding: .utf8) {
+                    components.append("--data \(shellQuoted(httpBody))")
+                } else {
+                    // NB: Shell arguments cannot hold arbitrary bytes, so read the body from standard input.
+                    components[0] = "printf %s \(shellQuoted(httpBodyData.base64EncodedString())) | base64 --decode | curl"
+                    components.append("--data-binary @-")
+                }
             }
 
             // Cookies
