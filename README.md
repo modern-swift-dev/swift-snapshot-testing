@@ -69,6 +69,15 @@ class FeatureTests: XCTestCase {
 }
 ```
 
+Name each snapshot in a parameterized Swift Testing test. Otherwise every argument is compared with
+the same reference:
+
+```swift
+@Test(arguments: Theme.allCases) func profile(theme: Theme) {
+  assertSnapshot(of: ProfileView(theme: theme), as: .image, named: theme.rawValue)
+}
+```
+
 SwiftUI image snapshots use `en_US_POSIX`, UTC, and the Gregorian calendar by default. Override
 them for a scope when needed:
 

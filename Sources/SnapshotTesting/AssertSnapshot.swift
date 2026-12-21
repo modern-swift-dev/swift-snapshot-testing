@@ -501,6 +501,9 @@ public struct SnapshotAssertionOptions: Sendable {
                 Name additional snapshots with 'named:' or use snapshot naming '.numbered'.
                 """
             }
+            let sharedReferenceHint = name == nil && SegmentedSnapshotName.components == nil && isParameterizedTest
+                ? "\n\nEvery argument of this parameterized test uses the same name. Name each snapshot with 'named:'."
+                : ""
             let fileManager = FileManager.default
             if !fileManager.fileExists(atPath: snapshotDirectoryUrl.path) {
                 try fileManager.createDirectory(at: snapshotDirectoryUrl, withIntermediateDirectories: true)
@@ -629,7 +632,7 @@ public struct SnapshotAssertionOptions: Sendable {
 
                     open "\(snapshotFileUrl.absoluteString)"
 
-                    Re-run "\(testName)" to assert against the newly-recorded snapshot.
+                    Re-run "\(testName)" to assert against the newly-recorded snapshot.\(sharedReferenceHint)
                     """
                 }
             }
@@ -642,7 +645,7 @@ public struct SnapshotAssertionOptions: Sendable {
 
                 open "\(snapshotFileUrl.absoluteString)"
 
-                Turn record mode off and re-run "\(testName)" to assert against the newly-recorded snapshot
+                Turn record mode off and re-run "\(testName)" to assert against the newly-recorded snapshot\(sharedReferenceHint)
                 """
             }
 
@@ -704,7 +707,7 @@ public struct SnapshotAssertionOptions: Sendable {
 
             \(diffMessage)
 
-            \(failure.trimmingCharacters(in: .whitespacesAndNewlines))
+            \(failure.trimmingCharacters(in: .whitespacesAndNewlines))\(sharedReferenceHint)
             """
         } catch {
             return failureMessage(for: error)

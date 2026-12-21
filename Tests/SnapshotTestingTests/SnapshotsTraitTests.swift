@@ -5,6 +5,19 @@
 
     extension BaseSuite {
         struct SnapshotsTraitTests {
+            @MainActor @Test(arguments: ["first", "second"]) func parameterizedSnapshotNames(argument: String) throws {
+                let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at: directory) }
+                let options = SnapshotAssertionOptions(record: .missing, snapshotDirectory: directory.path)
+                let hint = "Name each snapshot with 'named:'."
+
+                let unnamed = verifySnapshot(of: argument, as: .lines, options: options)
+                let named = verifySnapshot(of: argument, as: .lines, named: argument, options: options)
+
+                #expect(try #require(unnamed).hasSuffix(hint))
+                #expect(try !#require(named).contains(hint))
+            }
+
             @Test(.snapshots(snapshotNaming: .testName)) func testSnapshotNaming() {
                 #expect(SnapshotTestingConfiguration.current?.snapshotNaming == .testName)
             }

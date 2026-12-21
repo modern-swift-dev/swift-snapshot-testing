@@ -12,6 +12,14 @@ var isSwiftTesting: Bool {
     #endif
 }
 
+var isParameterizedTest: Bool {
+    #if canImport(Testing)
+        return Test.Case.current?.isParameterized == true
+    #else
+        return false
+    #endif
+}
+
 @_spi(Internals) public func recordIssue(
     _ message: @autoclosure () -> String,
     fileID: StaticString,
