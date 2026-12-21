@@ -707,7 +707,7 @@ public struct SnapshotAssertionOptions: Sendable {
             \(failure.trimmingCharacters(in: .whitespacesAndNewlines))
             """
         } catch {
-            return error.localizedDescription
+            return failureMessage(for: error)
         }
     }
 }
@@ -841,7 +841,7 @@ public struct SnapshotAssertionOptions: Sendable {
     do {
         snapshot = try await takeSnapshot(of: value(), as: snapshotting, timeout: options.timeout)
     } catch {
-        return error.localizedDescription
+        return failureMessage(for: error)
     }
     guard let snapshot else {
         return snapshotTimeoutMessage(timeout: options.timeout)
@@ -897,6 +897,11 @@ public struct SnapshotAssertionOptions: Sendable {
         self.snapshot = snapshot
         continuation?.resume()
     }
+}
+
+// NB: `localizedDescription` hides the details of errors that do not conform to `LocalizedError`.
+private func failureMessage(for error: any Error) -> String {
+    (error as? any LocalizedError)?.errorDescription ?? "Threw error: \(error)"
 }
 
 private func snapshotTimeoutMessage(timeout: TimeInterval) -> String {
