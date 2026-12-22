@@ -11,5 +11,6 @@ builder:
       - SnapshotTesting
       - SnapshotPreviews
       - InlineSnapshotTesting
+      - ModernCustomDump
     - platform: watchos
       scheme: InlineSnapshotTesting
