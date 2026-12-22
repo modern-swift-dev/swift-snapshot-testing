@@ -56,7 +56,7 @@ jobs:
           swift build --package-path "$RUNNER_TEMP/Mint" -c release
           mint_bin="$(swift build --package-path "$RUNNER_TEMP/Mint" -c release --show-bin-path)"
           echo "$mint_bin" >> "$GITHUB_PATH"
-          "$mint_bin/mint" install cpisciotta/xcbeautify
+          "$mint_bin/mint" install cpisciotta/xcbeautify@3.2.1
       - name: Build
         run: swift build 2>&1 | mint run --no-install cpisciotta/xcbeautify -q
       - name: Test
