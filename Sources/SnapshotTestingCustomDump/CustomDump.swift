@@ -1,4 +1,4 @@
-import CustomDump
+internal import ModernCustomDump
 import SnapshotTesting
 
 public extension Snapshotting where Format == String {

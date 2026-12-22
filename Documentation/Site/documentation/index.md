@@ -17,4 +17,4 @@ The guide covers installation, recording, and the everyday workflow. API documen
 
 [InlineSnapshotTesting](/docs/swift-snapshot-testing/api/inlinesnapshottesting/documentation/inlinesnapshottesting/) — Store a compact text snapshot beside its assertion.
 
-[CustomDump](/docs/swift-snapshot-testing/api/customdump/documentation/customdump/) — Produce focused structural snapshots using the CustomDump module.
+[ModernCustomDump](/docs/swift-snapshot-testing/api/moderncustomdump/documentation/moderncustomdump/) — Produce focused structural snapshots using the ModernCustomDump module.

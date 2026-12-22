@@ -1,5 +1,5 @@
 #if canImport(UserNotifications)
-    import CustomDump
+    import ModernCustomDump
     import UserNotifications
     import XCTest
 

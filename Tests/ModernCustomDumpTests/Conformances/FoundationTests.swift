@@ -1,5 +1,5 @@
-import CustomDump
 import Foundation
+import ModernCustomDump
 import XCTest
 
 #if canImport(FoundationNetworking)
@@ -238,7 +238,7 @@ final class FoundationTests: XCTestCase {
                 ),
                 """
                 NSError(
-                  domain: "CustomDumpTests.FoundationTests.BridgedError",
+                  domain: "ModernCustomDumpTests.FoundationTests.BridgedError",
                   code: 0,
                   userInfo: [:]
                 )

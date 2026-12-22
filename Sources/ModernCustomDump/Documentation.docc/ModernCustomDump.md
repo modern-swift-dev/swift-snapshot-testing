@@ -1,4 +1,4 @@
-# ``CustomDump``
+# ``ModernCustomDump``
 
 A collection of tools for debugging, diffing, and testing your application's data structures.
 
@@ -104,7 +104,7 @@ dumped in a format that more closely mimics the struct syntax in Swift, and arra
 the indices of each element:
 
 ```swift
-import CustomDump
+import ModernCustomDump
 
 customDump(user)
 ```
@@ -329,11 +329,11 @@ expectDifference(counter) {
 ## Customization
 
 Custom Dump provides a few important ways to customize how a data type is dumped:
-``CustomDumpStringConvertible``, ``CustomDumpReflectable``, and ``CustomDumpRepresentable``.
+``ModernCustomDumpStringConvertible``, ``CustomDumpReflectable``, and ``CustomDumpRepresentable``.
 
 ### CustomDumpStringConvertible
 
-The ``CustomDumpStringConvertible`` protocol provides a simple way of converting a type to a raw
+The ``ModernCustomDumpStringConvertible`` protocol provides a simple way of converting a type to a raw
 string for the purpose of dumping. It is most appropriate for types that have a simple, un-nested
 internal representation, and typically its output fits on a single line, for example dates, UUIDs,
 URLs, etc:
@@ -371,7 +371,7 @@ UNNotificationSettings.disabled
 
 ### CustomDumpReflectable
 
-The ``CustomDumpReflectable`` protocol provides a more comprehensive way of dumping a type into a
+The ``ModernCustomDumpReflectable`` protocol provides a more comprehensive way of dumping a type into a
 more structured output. It allows you to construct a custom mirror that describes the structure that
 should be dumped. You can omit, add, and replace fields, or even change the "display style" of how
 the structure is dumped.
@@ -451,6 +451,6 @@ customDump(ID(rawValue: "deadbeef")
 
 ### Customizing output
 
-- ``CustomDumpStringConvertible``
-- ``CustomDumpRepresentable``
-- ``CustomDumpReflectable``
+- ``ModernCustomDumpStringConvertible``
+- ``ModernCustomDumpRepresentable``
+- ``ModernCustomDumpReflectable``

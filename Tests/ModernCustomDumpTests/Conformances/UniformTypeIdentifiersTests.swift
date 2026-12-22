@@ -1,5 +1,5 @@
 #if canImport(UniformTypeIdentifiers)
-    import CustomDump
+    import ModernCustomDump
     import UniformTypeIdentifiers
     import XCTest
 

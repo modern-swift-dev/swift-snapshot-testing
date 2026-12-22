@@ -33,8 +33,8 @@ let package = Package(
             targets: ["InlineSnapshotTesting"]
         ),
         .library(
-            name: "CustomDump",
-            targets: ["CustomDump"]
+            name: "ModernCustomDump",
+            targets: ["ModernCustomDump"]
         ),
         .library(
             name: "SnapshotTestingCustomDump",
@@ -70,16 +70,16 @@ let package = Package(
             ]
         ),
         .target(
-            name: "CustomDump",
+            name: "ModernCustomDump",
             dependencies: [
                 .product(name: "IssueReporting", package: "xctest-dynamic-overlay")
             ],
             swiftSettings: customDumpSwiftSettings
         ),
         .testTarget(
-            name: "CustomDumpTests",
+            name: "ModernCustomDumpTests",
             dependencies: [
-                "CustomDump",
+                "ModernCustomDump",
                 .product(name: "IssueReportingTestSupport", package: "xctest-dynamic-overlay")
             ],
             swiftSettings: customDumpSwiftSettings
@@ -87,7 +87,7 @@ let package = Package(
         .target(
             name: "SnapshotTestingCustomDump",
             dependencies: [
-                "CustomDump",
+                "ModernCustomDump",
                 "SnapshotTesting"
             ]
         ),

@@ -1,4 +1,4 @@
-import CustomDump
+import ModernCustomDump
 import XCTest
 
 #if canImport(CoreGraphics)

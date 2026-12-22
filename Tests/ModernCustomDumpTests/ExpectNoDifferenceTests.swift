@@ -1,6 +1,6 @@
-import CustomDump
 import Foundation
 import IssueReportingTestSupport
+import ModernCustomDump
 import Testing
 
 #if !os(Android)

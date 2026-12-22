@@ -1,4 +1,4 @@
-# ``CustomDump/diff(_:_:format:)``
+# ``ModernCustomDump/diff(_:_:format:)``
 
 ## Topics
 

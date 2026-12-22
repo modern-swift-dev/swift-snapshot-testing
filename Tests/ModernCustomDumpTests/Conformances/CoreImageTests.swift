@@ -1,6 +1,6 @@
 #if canImport(CoreImage)
     import CoreImage
-    import CustomDump
+    import ModernCustomDump
     import XCTest
 
     final class CoreImageTests: XCTestCase {

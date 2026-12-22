@@ -1,5 +1,5 @@
-import CustomDump
 import IssueReportingTestSupport
+import ModernCustomDump
 import Testing
 
 #if !os(Android)

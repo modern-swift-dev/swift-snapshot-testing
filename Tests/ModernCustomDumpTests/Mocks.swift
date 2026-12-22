@@ -1,5 +1,5 @@
-import CustomDump
 import Foundation
+import ModernCustomDump
 
 class RecursiveFoo { var foo: RecursiveFoo? }
 

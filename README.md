@@ -353,7 +353,7 @@ guides, examples, release notes, and API documentation for
 [SnapshotPreviews](https://modern-swift-dev.github.io/docs/swift-snapshot-testing/api/snapshotpreviews/documentation/snapshotpreviews/),
 [InlineSnapshotTesting](https://modern-swift-dev.github.io/docs/swift-snapshot-testing/api/inlinesnapshottesting/documentation/inlinesnapshottesting/),
 and
-[CustomDump](https://modern-swift-dev.github.io/docs/swift-snapshot-testing/api/customdump/documentation/customdump/).
+[ModernCustomDump](https://modern-swift-dev.github.io/docs/swift-snapshot-testing/api/moderncustomdump/documentation/moderncustomdump/).
 
 ## Requirements
 
@@ -445,11 +445,15 @@ store string snapshots directly in test source files.
 
 ### Custom dumps
 
-The package includes `CustomDump`, a collection of tools for dumping, diffing, and testing Swift
-values. Add the `CustomDump` product to use its APIs directly.
+The package includes `ModernCustomDump`, a collection of tools for dumping, diffing, and testing
+Swift values. Add the `ModernCustomDump` product to use its APIs directly.
 
 For snapshot strategies, add the `SnapshotTestingCustomDump` product and import it to use
 `.customDump` with snapshot or inline snapshot assertions.
+
+The module has its own name so that this package can be used together with `swift-custom-dump`. The
+two are separate: `.customDump` snapshots only use conformances to `ModernCustomDump`'s protocols,
+like `CustomDumpReflectable`.
 
 Custom Dump was imported from
 [`pointfreeco/swift-custom-dump`](https://github.com/pointfreeco/swift-custom-dump) at commit

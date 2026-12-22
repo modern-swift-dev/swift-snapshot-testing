@@ -1,6 +1,6 @@
 #if canImport(CoreLocation)
     import CoreLocation
-    import CustomDump
+    import ModernCustomDump
     import XCTest
 
     final class CoreLocationTests: XCTestCase {

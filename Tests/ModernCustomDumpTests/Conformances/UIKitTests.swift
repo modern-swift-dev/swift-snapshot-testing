@@ -1,5 +1,5 @@
 #if canImport(UIKit) && !os(watchOS)
-    import CustomDump
+    import ModernCustomDump
     import UIKit
     import XCTest
 
