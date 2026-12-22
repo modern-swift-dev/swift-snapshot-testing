@@ -498,5 +498,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor instructions.
 
 ## License
 
-This library is released under the MIT license. See [LICENSE](LICENSE) and
-[LICENSE-swift-custom-dump](LICENSE-swift-custom-dump) for details.
+This library is released under the MIT license. See [LICENSE](LICENSE) for
+details.
