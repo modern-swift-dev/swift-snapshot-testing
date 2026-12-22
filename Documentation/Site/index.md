@@ -63,7 +63,7 @@ What it tests
 
 Built for current Swift
 
-## Swift 6.3, Apple platforms, Linux, and Android.
+## Swift 6.3, Apple platforms, and Linux.
 
 Image rendering uses native platform frameworks. Text and data snapshots work wherever Swift does.
 

@@ -358,7 +358,7 @@ and
 ## Requirements
 
 Swift 6.3. Apple platforms require iOS 17, macOS 13, tvOS 17, or watchOS 10 or later. CI also
-tests Linux and Android.
+tests Linux. Android is not tested.
 
 On watchOS, image snapshots support `UIImage` values and SwiftUI views rendered by `ImageRenderer`.
 Pixel precision is supported, but perceptual precision is not. `ImageRenderer` may use placeholders
@@ -475,8 +475,8 @@ Custom Dump was imported from
     collections from a single simulator.
   - **First-class Xcode support.** Image differences are captured as XCTest attachments. Text
     differences are rendered in inline error messages.
-  - **Modern platform support.** Supports iOS 17+, macOS 13+, tvOS 17+, watchOS 10+, Linux, and
-    Android.
+  - **Modern platform support.** Supports iOS 17+, macOS 13+, tvOS 17+, watchOS 10+, and
+    Linux.
   - **SceneKit, SpriteKit, and WebKit support.** Most snapshot testing libraries don't support these
     view subclasses.
   - **`Codable` support**. Snapshot encodable data structures into their JSON and property list
