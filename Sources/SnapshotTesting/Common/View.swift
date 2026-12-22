@@ -860,8 +860,11 @@
         return view.snapshot
             .map { async in
                 [
-                    Async(start: { completion in
-                        async.start { result in
+                    Async(start: { context, completion in
+                        async.start(context) { result in
+                            guard !context.isCancelled else {
+                                return
+                            }
                             #if os(iOS)
                                 if let superview, let index, view.superview !== superview {
                                     superview.insertSubview(view, at: index)
@@ -916,8 +919,11 @@
             }
             #if os(iOS) || os(macOS)
                 if let wkWebView = self as? WKWebView {
-                    return Async<Image>(start: { completion in
+                    return Async<Image>(start: { context, completion in
                         let work: @MainActor @Sendable () -> Void = {
+                            guard !context.isCancelled else {
+                                return
+                            }
                             inWindow {
                                 guard wkWebView.frame.width != 0, wkWebView.frame.height != 0 else {
                                     completion(.success(Image()))
@@ -1028,7 +1034,14 @@
             let dispose: @MainActor () -> Void
             if let keyWindow {
                 window = keyWindow
-                let originalFrame = window.frame
+                let restoreWindow = keyWindowState.change {
+                    let originalFrame = keyWindow.frame
+                    let originalRootViewController = keyWindow.rootViewController
+                    return {
+                        keyWindow.rootViewController = originalRootViewController
+                        keyWindow.frame = originalFrame
+                    }
+                }
                 window.frame.size = size
                 let removeViewController = addViewController(
                     traits: traits,
@@ -1038,7 +1051,7 @@
                 )
                 dispose = {
                     removeViewController()
-                    window.frame = originalFrame
+                    restoreWindow()
                 }
             } else {
                 window = Window(
@@ -1091,24 +1104,47 @@
                 view.directionalLayoutMargins = directionalLayoutMargins
             }
 
-            return Async(start: { completion in
+            // NB: A snapshot can still be cancelled after it is taken, while a later step is pending.
+            var isRestored = false
+            let restore: @MainActor @Sendable () -> Void = {
+                guard !isRestored else {
+                    return
+                }
+                isRestored = true
+                dispose()
+                animations.restore()
+            }
+
+            return Async(start: { context, completion in
                 let finish: @MainActor @Sendable (Result<UIImage, any Error>) -> Void = { result in
-                    dispose()
-                    animations.restore()
+                    restore()
                     completion(result)
                 }
+                context.onCancel {
+                    restore()
+                    view.frame = initialFrame
+                }
                 let takeSnapshot: @MainActor @Sendable () -> Void = {
+                    guard !context.isCancelled else {
+                        return
+                    }
                     prepare?()
                     if let snapshot = view.snapshot {
-                        snapshot.start(finish)
+                        snapshot.start(context) { result in
+                            guard !context.isCancelled else {
+                                return
+                            }
+                            finish(result)
+                        }
                     } else {
-                        addImagesForRenderedViews(view).sequence().start { result in
+                        addImagesForRenderedViews(view).sequence().start(context) { result in
                             let views: [View]
                             switch result {
                                 case let .success(renderedViews):
                                     views = renderedViews
                                 case let .failure(error):
                                     finish(.failure(error))
+                                    view.frame = initialFrame
                                     return
                             }
                             let render: @MainActor @Sendable () -> UIImage = {
@@ -1125,7 +1161,8 @@
                                     }
                                 }
                             }
-                            renderSettled(settling, render: render) { image in
+                            context.onCancel { views.forEach { $0.removeFromSuperview() } }
+                            renderSettled(settling, in: context, render: render) { image in
                                 finish(.success(image))
                                 views.forEach { $0.removeFromSuperview() }
                                 view.frame = initialFrame
@@ -1161,6 +1198,7 @@
         /// Renders an image once, or until it stops changing when `settling` asks for it.
         @MainActor private func renderSettled(
             _ settling: SnapshotTestingConfiguration.Settling,
+            in context: SnapshotContext,
             render: @escaping @MainActor @Sendable () -> UIImage,
             completion: @escaping @MainActor @Sendable (UIImage) -> Void
         ) {
@@ -1175,6 +1213,7 @@
                 unchangedSince: now,
                 quietPeriod: quietPeriod,
                 deadline: now.addingTimeInterval(timeout),
+                context: context,
                 render: render,
                 completion: completion
             )
@@ -1185,10 +1224,14 @@
             unchangedSince: Date,
             quietPeriod: TimeInterval,
             deadline: Date,
+            context: SnapshotContext,
             render: @escaping @MainActor @Sendable () -> UIImage,
             completion: @escaping @MainActor @Sendable (UIImage) -> Void
         ) {
             runOnMainRunLoop(after: stabilitySamplingInterval) {
+                guard !context.isCancelled else {
+                    return
+                }
                 let image = render()
                 let now = Date()
                 let unchangedSince = image.hasSamePixels(as: previous) ? unchangedSince : now
@@ -1200,6 +1243,7 @@
                         unchangedSince: unchangedSince,
                         quietPeriod: quietPeriod,
                         deadline: deadline,
+                        context: context,
                         render: render,
                         completion: completion
                     )
@@ -1217,21 +1261,53 @@
             }
         }
 
+        /// Global state that snapshots change while they are taken.
+        ///
+        /// A synchronous snapshot can start and end while an asynchronous one is suspended, in any
+        /// order. The state is therefore saved by the first snapshot to change it, and restored when no
+        /// snapshot uses it anymore.
+        @MainActor private final class SharedState {
+            private var changes = 0
+            private var restore: (@MainActor () -> Void)?
+
+            /// - Parameter save: Reads the current state, and returns a closure that restores it.
+            /// - Returns: A closure to call once the snapshot no longer needs its change.
+            func change(saving save: () -> @MainActor () -> Void) -> @MainActor () -> Void {
+                if changes == 0 {
+                    restore = save()
+                }
+                changes += 1
+                return {
+                    self.changes -= 1
+                    if self.changes == 0 {
+                        self.restore?()
+                        self.restore = nil
+                    }
+                }
+            }
+        }
+
+        @MainActor private let animationsEnabledState = SharedState()
+        @MainActor private let keyWindowState = SharedState()
+
         /// Applies ``SnapshotTestingConfiguration/Animations-swift.enum`` to a view's layer tree while
         /// it is snapshotted.
         @MainActor private final class AnimationSuspension {
             private let animations: SnapshotTestingConfiguration.Animations
             private let layer: CALayer
-            private let areAnimationsEnabled: Bool
             private let speed: Float
             private let timeOffset: CFTimeInterval
+            private let restoreAnimationsEnabled: @MainActor () -> Void
 
             /// Suspends animations before the view is hosted, so animations that start when it appears
             /// are affected.
             init(_ animations: SnapshotTestingConfiguration.Animations, in layer: CALayer) {
                 self.animations = animations
                 self.layer = layer
-                self.areAnimationsEnabled = UIView.areAnimationsEnabled
+                self.restoreAnimationsEnabled = animationsEnabledState.change {
+                    let areAnimationsEnabled = UIView.areAnimationsEnabled
+                    return { UIView.setAnimationsEnabled(areAnimationsEnabled) }
+                }
                 self.speed = layer.speed
                 self.timeOffset = layer.timeOffset
                 switch animations {
@@ -1268,7 +1344,7 @@
             }
 
             func restore() {
-                UIView.setAnimationsEnabled(areAnimationsEnabled)
+                restoreAnimationsEnabled()
                 layer.speed = speed
                 layer.timeOffset = timeOffset
             }
@@ -1353,7 +1429,10 @@
                 viewController.removeFromParent()
                 viewController.didMove(toParent: nil)
                 viewController.endAppearanceTransition()
-                window.rootViewController = originalRootViewController
+                // NB: An overlapping snapshot may have replaced the root view controller since.
+                if window.rootViewController === rootViewController {
+                    window.rootViewController = originalRootViewController
+                }
             }
         }
 
@@ -1448,10 +1527,10 @@ extension Array {
         guard !self.isEmpty else {
             return Async(value: [])
         }
-        return Async<[A]>(start: { completion in
+        return Async<[A]>(start: { context, completion in
             var results = [Result<A, any Error>?](repeating: nil, count: self.count)
             for (idx, async) in zip(self.indices, self) {
-                async.start {
+                async.start(context) {
                     results[idx] = $0
                     let finished = results.compactMap(\.self)
                     if finished.count == self.count {

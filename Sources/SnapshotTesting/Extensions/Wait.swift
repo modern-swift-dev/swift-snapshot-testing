@@ -18,7 +18,7 @@ import XCTest
             pathExtension: strategy.pathExtension,
             diffing: strategy.diffing,
             asyncSnapshot: { value in
-                Async(start: { completion in
+                Async(start: { context, completion in
                     let expectation = XCTestExpectation(description: "Wait")
                     // NB: Use a timer on the current run loop, which `XCTWaiter` services. The main queue
                     //     does not drain while a synchronous Swift Testing test waits for the snapshot,
@@ -33,7 +33,7 @@ import XCTest
                     }
                     RunLoop.current.add(timer, forMode: .common)
                     _ = XCTWaiter.wait(for: [expectation], timeout: duration + 1)
-                    strategy.snapshot(value).start(completion)
+                    strategy.snapshot(value).start(context, completion)
                 })
             }
         )

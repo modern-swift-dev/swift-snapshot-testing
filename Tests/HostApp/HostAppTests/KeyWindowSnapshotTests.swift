@@ -69,6 +69,65 @@ import XCTest
 
         #expect(state.didRunBeforeCapture)
     }
+
+    @Test func keyWindowIsRestoredAfterOverlappingSnapshots() async throws {
+        let window = try #require(keyWindow())
+        let rootViewController = window.rootViewController
+
+        async let first = verifyText(settlingDelay: 0.05)
+        async let second = verifyText(settlingDelay: 0.1)
+        _ = await (first, second)
+
+        #expect(window.rootViewController === rootViewController)
+        #expect(window.frame == window.screen.bounds)
+    }
+
+    @Test func keyWindowIsRestoredWhenAsyncSnapshotEndsDuringSynchronousOne() async throws {
+        let window = try #require(keyWindow())
+        let rootViewController = window.rootViewController
+
+        let first = Task { await verifyText(settlingDelay: 0.05) }
+        while window.rootViewController === rootViewController {
+            await Task.yield()
+        }
+        _ = verifySnapshot(
+            of: Text("Content"),
+            as: .image(
+                drawHierarchyInKeyWindow: true,
+                layout: .device(config: .iPhoneSe),
+                settlingDelay: 0.2
+            ),
+            options: .init(record: .never)
+        )
+        _ = await first.value
+
+        #expect(window.rootViewController === rootViewController)
+        #expect(window.frame == window.screen.bounds)
+    }
+
+    @Test func keyWindowIsRestoredAfterTimeout() async throws {
+        let window = try #require(keyWindow())
+        let rootViewController = window.rootViewController
+
+        let failure = await verifyText(settlingDelay: 1, timeout: 0.05)
+
+        #expect(failure?.hasPrefix("Exceeded timeout of 0.05 seconds") == true)
+        #expect(window.rootViewController === rootViewController)
+        #expect(window.frame == window.screen.bounds)
+        #expect(UIView.areAnimationsEnabled)
+    }
+
+    private func verifyText(settlingDelay: TimeInterval, timeout: TimeInterval = 5) async -> String? {
+        await verifySnapshotAsync(
+            of: Text("Content"),
+            as: .image(
+                drawHierarchyInKeyWindow: true,
+                layout: .device(config: .iPhoneSe),
+                settlingDelay: settlingDelay
+            ),
+            options: .init(record: .never, timeout: timeout)
+        )
+    }
 }
 
 private struct NavigationScreen: View {

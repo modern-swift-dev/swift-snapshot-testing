@@ -85,6 +85,39 @@
                 #expect(failure?.hasPrefix("Exceeded timeout of 0.1 seconds waiting for snapshot.") == true)
             }
 
+            @Test func asyncSnapshotsAreTakenOneAtATime() async {
+                var active = 0
+                var maximumActive = 0
+                let strategy = Snapshotting<Int, String>(
+                    pathExtension: "txt",
+                    diffing: .lines,
+                    asyncSnapshot: { value in
+                        Async { callback in
+                            active += 1
+                            maximumActive = max(maximumActive, active)
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(20))
+                                active -= 1
+                                callback("\(value)")
+                            }
+                        }
+                    }
+                )
+
+                let snapshots = (1 ... 4).map { value in
+                    Task { @MainActor in
+                        await verifySnapshotAsync(
+                            of: value, as: strategy, named: "\(value)", options: .init(record: .never)
+                        )
+                    }
+                }
+                for snapshot in snapshots {
+                    #expect(await snapshot.value?.hasPrefix("No reference was found on disk.") == true)
+                }
+
+                #expect(maximumActive == 1)
+            }
+
             #if canImport(UIKit) && !os(watchOS)
                 @Test(
                     .enabled {

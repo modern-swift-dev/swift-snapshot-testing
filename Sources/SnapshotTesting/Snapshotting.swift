@@ -97,11 +97,11 @@ public struct Snapshotting<Value, Format>: Sendable {
             pathExtension: self.pathExtension,
             diffing: self.diffing
         ) { newValue in
-            Async<Format>(start: { completion in
-                transform(newValue).start { result in
+            Async<Format>(start: { context, completion in
+                transform(newValue).start(context) { result in
                     switch result {
                         case let .success(value):
-                            self.snapshot(value).start(completion)
+                            self.snapshot(value).start(context, completion)
                         case let .failure(error):
                             completion(.failure(error))
                     }

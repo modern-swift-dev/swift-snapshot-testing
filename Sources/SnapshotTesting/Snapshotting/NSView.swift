@@ -39,8 +39,8 @@
                 view.layoutSubtreeIfNeeded()
                 prepare?()
                 return view.snapshot
-                    ?? Async(start: { completion in
-                        addImagesForRenderedViews(view).sequence().start { result in
+                    ?? Async(start: { context, completion in
+                        addImagesForRenderedViews(view).sequence().start(context) { result in
                             completion(Result { _ = try result.get(); return try snapshotImage(view) })
                             _ = result.map { views in views.forEach { $0.removeFromSuperview() } }
                             view.frame.size = initialSize

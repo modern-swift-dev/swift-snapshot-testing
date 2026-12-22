@@ -733,6 +733,9 @@ public struct SnapshotAssertionOptions: Sendable {
 /// snapshot is taken. This function suspends instead, which lets that work run during a strategy's
 /// settling delay.
 ///
+/// Asynchronous snapshots are taken one at a time, even when tests run in parallel, because they
+/// share state like the key window. The timeout starts when it is the snapshot's turn.
+///
 /// - Parameters:
 ///   - value: A value to compare against a reference.
 ///   - snapshotting: A strategy for serializing, deserializing, and comparing values.
@@ -817,7 +820,7 @@ public struct SnapshotAssertionOptions: Sendable {
 ) async -> String? {
     let snapshot: Format
     do {
-        snapshot = try await takeSnapshotAsync(of: value(), as: snapshotting, timeout: options.timeout)
+        snapshot = try await takeSnapshotAsync(of: value, as: snapshotting, timeout: options.timeout)
     } catch {
         return failureMessage(for: error)
     }

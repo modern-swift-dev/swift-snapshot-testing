@@ -52,6 +52,60 @@ import XCTest
             XCTAssertEqual(viewController.view.layer.timeOffset, 0)
         }
 
+        func testAnimationStateIsRestoredAfterOverlappingSnapshots() async {
+            let snapshots = [0.05, 0.1].map { delay in
+                Task { await verifyBlankView(settlingDelay: delay) }
+            }
+            for snapshot in snapshots {
+                _ = await snapshot.value
+            }
+
+            XCTAssertTrue(UIView.areAnimationsEnabled)
+        }
+
+        func testAnimationStateIsRestoredWhenAsyncSnapshotEndsDuringSynchronousOne() async {
+            let first = Task { await verifyBlankView(settlingDelay: 0.05) }
+            while UIView.areAnimationsEnabled {
+                await Task.yield()
+            }
+            _ = verifySnapshot(
+                of: UIViewController(), as: blankViewStrategy(settlingDelay: 0.2), options: .init(record: .never)
+            )
+            _ = await first.value
+
+            XCTAssertTrue(UIView.areAnimationsEnabled)
+        }
+
+        func testAnimationStateIsRestoredAfterTimeout() async {
+            let asyncFailure = await verifyBlankView(settlingDelay: 1, timeout: 0.05)
+            XCTAssertTrue(UIView.areAnimationsEnabled)
+
+            let viewController = UIViewController()
+            let failure = verifySnapshot(
+                of: viewController,
+                as: blankViewStrategy(settlingDelay: 1),
+                options: .init(record: .never, timeout: 0.05)
+            )
+            XCTAssertTrue(UIView.areAnimationsEnabled)
+            XCTAssertNil(viewController.view.window)
+
+            for failure in [asyncFailure, failure] {
+                XCTAssertEqual(failure?.hasPrefix("Exceeded timeout of 0.05 seconds"), true)
+            }
+        }
+
+        private func verifyBlankView(settlingDelay: TimeInterval, timeout: TimeInterval = 5) async -> String? {
+            await verifySnapshotAsync(
+                of: UIViewController(),
+                as: blankViewStrategy(settlingDelay: settlingDelay),
+                options: .init(record: .never, timeout: timeout)
+            )
+        }
+
+        private func blankViewStrategy(settlingDelay: TimeInterval) -> Snapshotting<UIViewController, UIImage> {
+            .image(on: probeConfig, settlingDelay: settlingDelay)
+        }
+
         func testSettlingRendersUntilStable() async {
             let immediate = await snapshot(ColorCyclingView(), settling: .immediately)
             let settled = await snapshot(ColorCyclingView(), settling: .untilStable())
