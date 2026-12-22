@@ -23,7 +23,7 @@
 /// URL(https://www.pointfree.co/)
 /// ```
 ///
-/// Custom Dump also uses this protocol internally to provide more useful output for enums imported
+/// ModernCustomDump also uses this protocol internally to provide more useful output for enums imported
 /// from Objective-C:
 ///
 /// ```swift
@@ -38,7 +38,7 @@
 /// dump:
 /// - __C.UNNotificationSetting
 /// customDump:
-/// UNNotificationSettings.disabled
+/// UNNotificationSetting.disabled
 /// ```
 ///
 /// Any time you want to override the dump representation with some other string, you can use this

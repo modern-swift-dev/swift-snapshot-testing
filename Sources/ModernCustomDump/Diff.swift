@@ -5,7 +5,7 @@ import Foundation
 ///
 /// This can be a great tool to use for building debug tools for applications and libraries. For
 /// example, this library uses ``diff(_:_:format:)`` to implement
-/// ``expectNoDifference(_:_:_:file:line:)``, which asserts that two values are equal, and
+/// ``expectNoDifference(_:_:_:fileID:filePath:line:column:)``, which asserts that two values are equal, and
 /// if they are not the failure message is a nicely formatted diff showing exactly what part of the
 /// values are not equal.
 ///
@@ -772,6 +772,12 @@ public struct DiffFormat: Sendable {
     /// something "unchanged."
     public var both: String
 
+    /// Creates a diff format from the prefixes of its three kinds of line.
+    ///
+    /// - Parameters:
+    ///   - first: The prefix of lines found only in the first value.
+    ///   - second: The prefix of lines found only in the second value.
+    ///   - both: The prefix of unchanged lines.
     public init(
         first: String,
         second: String,

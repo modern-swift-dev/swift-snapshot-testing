@@ -122,6 +122,11 @@ public struct Snapshotting<Value, Format>: Sendable {
 public typealias SimplySnapshotting<Format> = Snapshotting<Format, Format>
 
 public extension Snapshotting where Value == Format {
+    /// Creates a strategy for values that are already in the snapshot format.
+    ///
+    /// - Parameters:
+    ///   - pathExtension: The path extension applied to references saved to disk.
+    ///   - diffing: How to diff and convert the value to and from data.
     init(pathExtension: String?, diffing: Diffing<Format>) {
         self.init(
             pathExtension: pathExtension,

@@ -2,6 +2,9 @@
     public import SwiftUI
 
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *) extension Animation: CustomDumpStringConvertible {
+        /// Short names for the default ease, linear, and spring animations, such as
+        /// `Animation.easeIn`. Any other animation is wrapped in `Animation(…)` around a dump of
+        /// its internal value, which can differ between OS versions.
         public var customDumpDescription: String {
             switch self {
                 case .easeIn:
@@ -36,6 +39,8 @@
     }
 
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *) extension LocalizedStringKey: CustomDumpRepresentable {
+        /// Dumps the string the key resolves to, with its arguments filled in, using the main
+        /// bundle's localization.
         public var customDumpValue: Any {
             self.formatted()
         }

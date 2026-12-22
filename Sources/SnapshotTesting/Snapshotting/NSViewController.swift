@@ -29,6 +29,10 @@
             ).pullback { $0.view }
         }
 
+        /// The image strategy with precision given as separate arguments. It behaves like
+        /// `image(options:size:isOpaque:prepare:)`.
+        ///
+        /// `precision` and `perceptualPrecision` are collected into ``ImageSnapshotOptions``.
         @available(*, deprecated, message: "Use image(options:size:isOpaque:prepare:) instead") static func image(
             precision: Float = 1,
             perceptualPrecision: Float = 1,

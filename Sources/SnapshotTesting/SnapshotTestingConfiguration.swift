@@ -159,6 +159,19 @@ public struct SnapshotTestingConfiguration: Sendable {
     /// See ``Settling-swift.enum`` for more information.
     public var settling: Settling?
 
+    /// Creates a configuration. A `nil` argument leaves the setting unspecified, so it is inherited
+    /// from an enclosing configuration or takes its default.
+    ///
+    /// - Parameters:
+    ///   - record: The record mode.
+    ///   - diffTool: The diff tool that formats failure messages.
+    ///   - snapshotNaming: The naming strategy for unnamed snapshots.
+    ///   - referenceStorage: The strategy for locating references.
+    ///   - locale: The locale for SwiftUI snapshots.
+    ///   - timeZone: The time zone for SwiftUI snapshots.
+    ///   - calendar: The calendar for SwiftUI snapshots.
+    ///   - animations: How image snapshots handle animations.
+    ///   - settling: When image snapshots render.
     public init(
         record: Record? = nil,
         diffTool: DiffTool? = nil,
@@ -360,6 +373,8 @@ public struct SnapshotTestingConfiguration: Sendable {
     public struct Record: Equatable, Sendable {
         private let storage: Storage
 
+        /// Creates a record mode from `all`, `failed`, `missing`, or `never`, the values of the
+        /// `SNAPSHOT_TESTING_RECORD` environment variable. Returns `nil` for any other string.
         public init?(rawValue: String) {
             switch rawValue {
                 case "all":
@@ -428,12 +443,20 @@ public struct SnapshotTestingConfiguration: Sendable {
     public struct DiffTool: Sendable, ExpressibleByStringLiteral {
         var tool: @Sendable (_ currentFilePath: String, _ failedFilePath: String) -> String
 
+        /// Creates a diff tool from a closure.
+        ///
+        /// - Parameter tool: Takes the path of the reference and the path of the failed snapshot,
+        ///   and returns the text to put in the failure message, usually a command to copy into a
+        ///   terminal.
         public init(
             _ tool: @escaping @Sendable (_ currentFilePath: String, _ failedFilePath: String) -> String
         ) {
             self.tool = tool
         }
 
+        /// Creates a diff tool from a command name. The failure message contains the command, the
+        /// reference path, and the failed snapshot path, separated by spaces. The paths are not
+        /// quoted.
         public init(stringLiteral value: StringLiteralType) {
             self.tool = { "\(value) \($0) \($1)" }
         }
@@ -459,6 +482,7 @@ public struct SnapshotTestingConfiguration: Sendable {
             """
         }
 
+        /// Returns the failure message text for the two files. Nothing is run.
         public func callAsFunction(currentFilePath: String, failedFilePath: String) -> String {
             self.tool(currentFilePath, failedFilePath)
         }
@@ -490,6 +514,7 @@ public struct SnapshotTestingConfiguration: Sendable {
     deprecated: 9999,
     message: "Use '.all' instead of 'true', and '.missing' instead of 'false'."
 ) extension SnapshotTestingConfiguration.Record: ExpressibleByBooleanLiteral {
+    /// Creates ``all`` from `true` and ``missing`` from `false`.
     public init(booleanLiteral value: BooleanLiteralType) {
         self = value ? .all : .missing
     }
@@ -501,6 +526,7 @@ public struct SnapshotTestingConfiguration: Sendable {
     renamed: "SnapshotTestingConfiguration.DiffTool.default",
     message: "Use '.default' instead of a 'nil' value for 'diffTool'."
 ) extension SnapshotTestingConfiguration.DiffTool: ExpressibleByNilLiteral {
+    /// Creates ``default`` from `nil`.
     public init(nilLiteral: ()) {
         self = .default
     }

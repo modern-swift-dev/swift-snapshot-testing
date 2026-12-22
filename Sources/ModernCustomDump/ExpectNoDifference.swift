@@ -42,7 +42,7 @@ import IssueReporting
 ///     where you call this function.
 ///   - line: The line number where the failure occurs. The default is the line number where you
 ///     call this function.
-///   - line: The column where the failure occurs. The default is the column where you call this
+///   - column: The column where the failure occurs. The default is the column where you call this
 ///     function.
 public func expectNoDifference<T: Equatable>(
     _ expression1: @autoclosure () throws -> T,

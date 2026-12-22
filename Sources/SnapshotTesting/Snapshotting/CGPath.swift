@@ -45,6 +45,10 @@
             }
         }
 
+        /// The image strategy with precision given as separate arguments. It behaves like
+        /// `image(options:drawingMode:)`.
+        ///
+        /// `precision` and `perceptualPrecision` are collected into ``ImageSnapshotOptions``.
         @available(*, deprecated, message: "Use image(options:drawingMode:) instead") static func image(
             precision: Float = 1,
             perceptualPrecision: Float = 1,
@@ -88,6 +92,10 @@
             }
         }
 
+        /// The image strategy with precision given as separate arguments. It behaves like
+        /// `image(options:scale:drawingMode:)`.
+        ///
+        /// `precision` and `perceptualPrecision` are collected into ``ImageSnapshotOptions``.
         @available(*, deprecated, message: "Use image(options:scale:drawingMode:) instead") static func image(
             precision: Float = 1, perceptualPrecision: Float = 1, scale: CGFloat = 1,
             drawingMode: CGPathDrawingMode = .eoFill

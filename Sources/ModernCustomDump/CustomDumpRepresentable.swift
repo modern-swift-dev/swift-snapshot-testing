@@ -15,7 +15,7 @@
 ///   }
 /// }
 ///
-/// customDump(ID(rawValue: "deadbeef")
+/// customDump(ID(rawValue: "deadbeef"))
 /// ```
 /// ```text
 /// "deadbeef"

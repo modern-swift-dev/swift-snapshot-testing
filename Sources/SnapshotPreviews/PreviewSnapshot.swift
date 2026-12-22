@@ -103,30 +103,37 @@
     /// A result builder for an ordered collection of preview snapshots.
     @MainActor
     @resultBuilder public enum SnapshotBuilder {
+        /// Adds a single snapshot written in the builder.
         public static func buildExpression(_ snapshot: PreviewSnapshot) -> [PreviewSnapshot] {
             [snapshot]
         }
 
+        /// Adds every snapshot of an array written in the builder, in order.
         public static func buildExpression(_ snapshots: [PreviewSnapshot]) -> [PreviewSnapshot] {
             snapshots
         }
 
+        /// Joins the snapshots of each statement in declaration order.
         public static func buildBlock(_ components: [PreviewSnapshot]...) -> [PreviewSnapshot] {
             components.flatMap(\.self)
         }
 
+        /// Supports `if` without `else`. A false condition adds no snapshots.
         public static func buildOptional(_ component: [PreviewSnapshot]?) -> [PreviewSnapshot] {
             component ?? []
         }
 
+        /// Supports the first branch of `if`–`else` and `switch`.
         public static func buildEither(first component: [PreviewSnapshot]) -> [PreviewSnapshot] {
             component
         }
 
+        /// Supports the later branches of `if`–`else` and `switch`.
         public static func buildEither(second component: [PreviewSnapshot]) -> [PreviewSnapshot] {
             component
         }
 
+        /// Supports `for` loops, keeping the order of the iterations.
         public static func buildArray(_ components: [[PreviewSnapshot]]) -> [PreviewSnapshot] {
             components.flatMap(\.self)
         }

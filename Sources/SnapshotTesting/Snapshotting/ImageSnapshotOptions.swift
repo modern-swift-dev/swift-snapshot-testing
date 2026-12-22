@@ -14,10 +14,18 @@ public struct ImageSnapshotOptions: Sendable {
     #endif
 
     #if os(watchOS)
+        /// Creates image comparison options. The default requires an exact match.
+        ///
+        /// - Parameter precision: The fraction of components that must match. See ``precision``.
         public init(precision: Float = 1) {
             self.precision = precision
         }
     #else
+        /// Creates image comparison options. The defaults require an exact match.
+        ///
+        /// - Parameters:
+        ///   - precision: The fraction of the image that must match. See ``precision``.
+        ///   - perceptualPrecision: How closely each pixel must match. See ``perceptualPrecision``.
         public init(precision: Float = 1, perceptualPrecision: Float = 1) {
             self.precision = precision
             self.perceptualPrecision = perceptualPrecision

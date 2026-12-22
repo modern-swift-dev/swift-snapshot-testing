@@ -5,6 +5,8 @@
     // swiftlint:disable deployment_target
 
     @available(iOS 3, macCatalyst 13, macOS 10.7, tvOS 9, watchOS 6.2, *) extension SKPaymentTransactionState: CustomDumpStringConvertible {
+        /// The qualified case name, such as `SKPaymentTransactionState.purchased`. A case unknown
+        /// to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .purchasing:
@@ -24,6 +26,8 @@
     }
 
     @available(iOS 11.2, macCatalyst 13, macOS 10.13.2, tvOS 11.2, watchOS 6.2, *) extension SKProduct.PeriodUnit: CustomDumpStringConvertible {
+        /// The qualified case name, such as `SKProduct.PeriodUnit.month`. A case unknown to the
+        /// library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .day:

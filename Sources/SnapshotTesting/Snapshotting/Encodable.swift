@@ -1,6 +1,8 @@
 import Foundation
 
+/// Foundation's `PropertyListEncoder`, the encoder type that the `plist` strategy accepts.
 public typealias PropertyListEncoder = Foundation.PropertyListEncoder
+/// Foundation's `PropertyListDecoder`.
 public typealias PropertyListDecoder = Foundation.PropertyListDecoder
 
 @MainActor public extension Snapshotting where Value: Encodable, Format == String {

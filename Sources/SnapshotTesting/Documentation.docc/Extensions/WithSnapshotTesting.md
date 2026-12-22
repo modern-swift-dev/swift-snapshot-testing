@@ -4,5 +4,5 @@
 
 ### Overloads
 
-- ``withSnapshotTesting(record:diffTool:snapshotNaming:referenceStorage:locale:timeZone:calendar:isolation:operation:)``
+- ``withSnapshotTesting(record:diffTool:snapshotNaming:referenceStorage:locale:timeZone:calendar:animations:settling:isolation:operation:)``
 - ``withSnapshotTesting(_:operation:)``

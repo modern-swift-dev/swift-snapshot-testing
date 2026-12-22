@@ -53,6 +53,10 @@
             )
         }
 
+        /// The image comparison with precision given as separate arguments. It behaves like
+        /// `image(options:)`.
+        ///
+        /// `precision` and `perceptualPrecision` are collected into ``ImageSnapshotOptions``.
         @available(*, deprecated, message: "Use image(options:) instead") static func image(precision: Float = 1, perceptualPrecision: Float = 1) -> Diffing {
             .image(options: .init(precision: precision, perceptualPrecision: perceptualPrecision))
         }
@@ -90,6 +94,10 @@
                 }
         }
 
+        /// The image strategy with precision given as separate arguments. It behaves like
+        /// `image(options:isOpaque:)`.
+        ///
+        /// `precision` and `perceptualPrecision` are collected into ``ImageSnapshotOptions``.
         @available(*, deprecated, message: "Use image(options:isOpaque:) instead") static func image(
             precision: Float = 1,
             perceptualPrecision: Float = 1,

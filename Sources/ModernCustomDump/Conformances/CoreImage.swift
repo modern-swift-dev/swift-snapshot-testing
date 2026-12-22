@@ -2,6 +2,8 @@
     public import CoreImage
 
     @available(watchOS, unavailable) extension CIQRCodeDescriptor.ErrorCorrectionLevel: CustomDumpStringConvertible {
+        /// The qualified case name, such as `CIQRCodeDescriptor.ErrorCorrectionLevel.levelL`. A
+        /// case unknown to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .levelL:
@@ -20,6 +22,8 @@
     }
 
     extension CIDataMatrixCodeDescriptor.ECCVersion: CustomDumpStringConvertible {
+        /// The qualified case name, such as `CIDataMatrixCodeDescriptor.ECCVersion.v200`. A case
+        /// unknown to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
 
@@ -43,6 +47,8 @@
     }
 
     extension CIRenderDestinationAlphaMode: CustomDumpStringConvertible {
+        /// The qualified case name, such as `CIRenderDestinationAlphaMode.premultiplied`. A case
+        /// unknown to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .none:

@@ -6,6 +6,8 @@
 
     @available(iOS 3.2, macCatalyst 13, tvOS 9, *)
     @available(watchOS, unavailable) extension UIGestureRecognizer.State: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UIGestureRecognizer.State.began`. A case unknown to
+        /// the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .began:
@@ -28,6 +30,8 @@
 
     @available(iOS 11, macCatalyst 13, tvOS 11, *)
     @available(watchOS, unavailable) extension UIScrollView.ContentInsetAdjustmentBehavior: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UIScrollView.ContentInsetAdjustmentBehavior.never`. A
+        /// case unknown to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .always:
@@ -47,6 +51,8 @@
 
     @available(iOS 12, macCatalyst 13, tvOS 10, *)
     @available(watchOS, unavailable) extension UIUserInterfaceStyle: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UIUserInterfaceStyle.dark`. A case unknown to the
+        /// library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .dark:
@@ -63,6 +69,9 @@
 
     @available(iOS 2, macCatalyst 13, tvOS 9, *)
     @available(watchOS, unavailable) extension UIControl.State: CustomDumpReflectable {
+        /// Dumps the set as the names of the states it contains. Bits without a name are combined
+        /// into one `UIControl.State(rawValue:)` element. `normal` has no bits, so it is listed in
+        /// every set.
         public var customDumpMirror: Mirror {
             struct Option: CustomDumpStringConvertible {
                 var rawValue: UIControl.State
@@ -118,6 +127,8 @@
 
     @available(iOS 8.0, macCatalyst 13.1, *)
     @available(watchOS, unavailable) extension UISplitViewController.DisplayMode: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UISplitViewController.DisplayMode.automatic`. A case
+        /// unknown to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .automatic:
@@ -142,6 +153,9 @@
 
     @available(iOS 14.5, macCatalyst 14.5, tvOS 14.5, *)
     @available(watchOS, unavailable) extension UISplitViewController.DisplayModeButtonVisibility: CustomDumpStringConvertible {
+        /// The qualified case name, such as
+        /// `UISplitViewController.DisplayModeButtonVisibility.never`. A case unknown to the library
+        /// is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .automatic:
@@ -160,6 +174,8 @@
 
     @available(iOS 14.0, macCatalyst 14.0, tvOS 14.0, *)
     @available(watchOS, unavailable) extension UISplitViewController.SplitBehavior: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UISplitViewController.SplitBehavior.tile`. A case
+        /// unknown to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .automatic:
@@ -180,6 +196,8 @@
 
     @available(iOS 14.0, macCatalyst 14.0, tvOS 14.0, *)
     @available(watchOS, unavailable) extension UISplitViewController.Column: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UISplitViewController.Column.primary`. A case unknown
+        /// to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .primary:
@@ -200,6 +218,8 @@
 
     @available(iOS 14.0, macCatalyst 14.0, tvOS 14.0, *)
     @available(watchOS, unavailable) extension UISplitViewController.Style: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UISplitViewController.Style.doubleColumn`. A case
+        /// unknown to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .unspecified:
@@ -216,6 +236,8 @@
 
     @available(iOS 11.0, macCatalyst 13.1, tvOS 11.0, *)
     @available(watchOS, unavailable) extension UISplitViewController.PrimaryEdge: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UISplitViewController.PrimaryEdge.leading`. A case
+        /// unknown to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .leading:
@@ -231,6 +253,8 @@
     @available(iOS 13.0, macCatalyst 13.1, *)
     @available(tvOS, unavailable)
     @available(watchOS, unavailable) extension UISplitViewController.BackgroundStyle: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UISplitViewController.BackgroundStyle.sidebar`. A case
+        /// unknown to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .none:
@@ -246,6 +270,8 @@
 
     @available(iOS 26.0, macCatalyst 26.0, tvOS 26.0, visionOS 26.0, *)
     @available(watchOS, unavailable) extension UISplitViewController.LayoutEnvironment: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UISplitViewController.LayoutEnvironment.expanded`. A
+        /// case unknown to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .none:
