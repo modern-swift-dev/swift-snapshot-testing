@@ -30,10 +30,54 @@ struct SnapshotError: LocalizedError, CustomStringConvertible {
     }
 }
 
+/// The way a snapshot is taken.
+///
 /// Lets a snapshot that is not taken in time undo its changes to shared state, like the key window.
 @MainActor final class SnapshotContext {
+    enum Waiting {
+        case blocking
+        case suspending
+    }
+
+    /// The time spent in ``wait(for:then:)``, which doesn't count towards the snapshot's timeout.
+    private(set) var waitingTime: TimeInterval = 0
     private(set) var isCancelled = false
+    private let waiting: Waiting
     private var cancellationHandlers: [@MainActor () -> Void] = []
+
+    init(waiting: Waiting = .blocking) {
+        self.waiting = waiting
+    }
+
+    func wait(for duration: TimeInterval, then work: @escaping @MainActor @Sendable () -> Void) {
+        switch waiting {
+            case .blocking:
+                let expectation = XCTestExpectation(description: "Wait")
+                // NB: Use a timer on the current run loop, which `XCTWaiter` services. The main queue
+                //     does not drain while a synchronous Swift Testing test waits for the snapshot,
+                //     and on Linux such a test does not run on the main thread. Pass an explicit fire
+                //     date because `Timer(timeInterval:repeats:block:)` fires immediately on Linux.
+                let timer = Timer(
+                    fire: Date(timeIntervalSinceNow: duration),
+                    interval: 0,
+                    repeats: false
+                ) { _ in
+                    expectation.fulfill()
+                }
+                RunLoop.current.add(timer, forMode: .common)
+                _ = XCTWaiter.wait(for: [expectation], timeout: duration + 1)
+                work()
+            case .suspending:
+                waitingTime += duration
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(duration))
+                    guard !isCancelled else {
+                        return
+                    }
+                    work()
+                }
+        }
+    }
 
     func onCancel(_ handler: @escaping @MainActor () -> Void) {
         cancellationHandlers.append(handler)
@@ -82,11 +126,16 @@ struct SnapshotError: LocalizedError, CustomStringConvertible {
     await SnapshotQueue.enter()
     defer { SnapshotQueue.leave() }
     let value = try value()
-    let context = SnapshotContext()
+    let context = SnapshotContext(waiting: .suspending)
     let pending = PendingSnapshot<Format>()
     let timeoutTask = Task { @MainActor in
-        guard (try? await Task.sleep(for: .seconds(timeout))) != nil else {
-            return
+        var elapsed: TimeInterval = 0
+        while elapsed < timeout + context.waitingTime {
+            let remaining = timeout + context.waitingTime - elapsed
+            guard (try? await Task.sleep(for: .seconds(remaining))) != nil else {
+                return
+            }
+            elapsed += remaining
         }
         guard pending.result == nil else {
             return

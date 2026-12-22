@@ -1,6 +1,6 @@
 #if canImport(Testing)
     import Foundation
-    import SnapshotTesting
+    @_spi(Internals) import SnapshotTesting
     import SnapshotTestingCustomDump
     import Testing
 
@@ -69,6 +69,23 @@
                 #expect(snapshot == "Hello")
                 // NB: The wait times out after `duration + 1` seconds when its timer cannot fire.
                 #expect(Date().timeIntervalSince(start) < 1)
+            }
+
+            @Test func waitInAsyncAssertionLetsMainActorWorkRun() async {
+                var value = "Loading"
+                let strategy = Snapshotting<Void, String>.wait(
+                    for: 0.3,
+                    on: Snapshotting(pathExtension: "txt", diffing: .lines) { _ in value }
+                )
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(20))
+                    value = "Loaded"
+                }
+
+                // NB: Waiting on purpose doesn't count towards the timeout.
+                let snapshot = try? await takeSnapshotAsync(of: { () }, as: strategy, timeout: 0.2)
+
+                #expect(snapshot == "Loaded")
             }
 
             @Test func asyncSnapshotTimeout() async {
