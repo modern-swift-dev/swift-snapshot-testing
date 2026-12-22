@@ -357,7 +357,7 @@ and
 
 ## Requirements
 
-Swift 6.3. Apple platforms require iOS 17, macOS 13, tvOS 17, or watchOS 10 or later. CI also
+Swift 6.3. Apple platforms require iOS 17, macOS 13, tvOS 17, or watchOS 10 or later. CI only
 tests Linux. Android is not tested.
 
 On watchOS, image snapshots support `UIImage` values and SwiftUI views rendered by `ImageRenderer`.
