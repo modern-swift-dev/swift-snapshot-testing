@@ -5,6 +5,7 @@
 ### Asynchronous tests
 
 - ``assertSnapshotAsync(of:as:named:options:fileID:file:testName:line:column:)``
+- ``assertSnapshotsAsync(of:as:options:fileID:file:testName:line:column:)``
 
 ### Multiple snapshots
 

@@ -43,6 +43,35 @@
                 }
             }
 
+            @Test func asyncInlineSnapshot() async {
+                var value = "Loading"
+                Task { @MainActor in value = "Loaded" }
+
+                await assertInlineSnapshotAsync(
+                    of: (),
+                    as: .wait(for: 0.1, on: Snapshotting(pathExtension: "txt", diffing: .lines) { _ in value })
+                ) {
+                    """
+                    Loaded
+                    """
+                }
+            }
+
+            @Test(.snapshots(record: .never)) func asyncInlineSnapshotTimeout() async {
+                let neverCompletes = Snapshotting<Void, String>(
+                    pathExtension: "txt",
+                    diffing: .lines,
+                    asyncSnapshot: { _ in Async { _ in } }
+                )
+                await withKnownIssue {
+                    await assertInlineSnapshotAsync(of: (), as: neverCompletes, options: .init(timeout: 0.1)) {
+                        "Hello"
+                    }
+                } matching: { issue in
+                    issue.description.contains("Exceeded timeout of 0.1 seconds waiting for snapshot.")
+                }
+            }
+
             @Test func inlineSnapshot_NamedTrailingClosure() {
                 assertInlineSnapshot(
                     of: ["Hello", "World"], as: .customDump,

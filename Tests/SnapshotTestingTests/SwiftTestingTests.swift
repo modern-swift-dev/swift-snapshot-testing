@@ -88,6 +88,30 @@
                 #expect(snapshot == "Loaded")
             }
 
+            @Test func asyncSnapshots() async throws {
+                let directory = FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+                defer { try? FileManager.default.removeItem(at: directory) }
+                let options = SnapshotAssertionOptions(record: .all, snapshotDirectory: directory.path)
+                let uppercased = Snapshotting<String, String>.lines.pullback { (value: String) in value.uppercased() }
+
+                await withKnownIssue {
+                    await assertSnapshotsAsync(
+                        of: "Hello", as: ["plain": .lines, "upper": uppercased], options: options, testName: "named"
+                    )
+                    await assertSnapshotsAsync(
+                        of: "Hello", as: [.lines, uppercased], options: options, testName: "numbered"
+                    )
+                } matching: { issue in
+                    issue.description.contains("Automatically recorded snapshot")
+                }
+
+                let contents = try ["named.plain", "named.upper", "numbered.1", "numbered.2"].map {
+                    try String(contentsOf: directory.appendingPathComponent("\($0).txt"), encoding: .utf8)
+                }
+                #expect(contents == ["Hello", "HELLO", "Hello", "HELLO"])
+            }
+
             @Test func asyncSnapshotTimeout() async {
                 let neverCompletes = Snapshotting<String, String>(
                     pathExtension: "txt",

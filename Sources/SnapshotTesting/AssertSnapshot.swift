@@ -785,6 +785,94 @@ public struct SnapshotAssertionOptions: Sendable {
     )
 }
 
+/// Asserts that a given value matches references on disk, suspending while the snapshots are taken.
+///
+/// See ``assertSnapshotAsync(of:as:named:options:fileID:file:testName:line:column:)`` for when to use
+/// it.
+///
+/// - Parameters:
+///   - value: A value to compare against a reference.
+///   - strategies: A dictionary of names and strategies for serializing, deserializing, and
+///     comparing values.
+///   - options: Options controlling recording, diffing, directories, and timeout.
+///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
+///     which this function was called.
+///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+///     which this function was called.
+///   - testName: The name of the test in which failure occurred. Defaults to the function name of
+///     the test case in which this function was called.
+///   - line: The line number on which failure occurred. Defaults to the line number on which this
+///     function was called.
+///   - column: The column on which failure occurred. Defaults to the column on which this function
+///     was called.
+@MainActor public func assertSnapshotsAsync<Value>(
+    of value: @autoclosure () throws -> Value,
+    as strategies: [String: Snapshotting<Value, some Any>],
+    options: SnapshotAssertionOptions = .init(),
+    fileID: StaticString = #fileID,
+    file filePath: StaticString = #filePath,
+    testName: String = #function,
+    line: UInt = #line,
+    column: UInt = #column
+) async {
+    for (name, strategy) in strategies {
+        await assertSnapshotAsync(
+            of: try value(),
+            as: strategy,
+            named: name,
+            options: options,
+            fileID: fileID,
+            file: filePath,
+            testName: testName,
+            line: line,
+            column: column
+        )
+    }
+}
+
+/// Asserts that a given value matches references on disk, suspending while the snapshots are taken.
+///
+/// See ``assertSnapshotAsync(of:as:named:options:fileID:file:testName:line:column:)`` for when to use
+/// it.
+///
+/// - Parameters:
+///   - value: A value to compare against a reference.
+///   - strategies: An array of strategies for serializing, deserializing, and comparing values.
+///   - options: Options controlling recording, diffing, directories, and timeout.
+///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
+///     which this function was called.
+///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+///     which this function was called.
+///   - testName: The name of the test in which failure occurred. Defaults to the function name of
+///     the test case in which this function was called.
+///   - line: The line number on which failure occurred. Defaults to the line number on which this
+///     function was called.
+///   - column: The column on which failure occurred. Defaults to the column on which this function
+///     was called.
+@MainActor public func assertSnapshotsAsync<Value>(
+    of value: @autoclosure () throws -> Value,
+    as strategies: [Snapshotting<Value, some Any>],
+    options: SnapshotAssertionOptions = .init(),
+    fileID: StaticString = #fileID,
+    file filePath: StaticString = #filePath,
+    testName: String = #function,
+    line: UInt = #line,
+    column: UInt = #column
+) async {
+    for strategy in strategies {
+        await assertSnapshotAsync(
+            of: try value(),
+            as: strategy,
+            options: options,
+            fileID: fileID,
+            file: filePath,
+            testName: testName,
+            line: line,
+            column: column
+        )
+    }
+}
+
 /// Verifies that a given value matches a reference on disk, suspending while the snapshot is taken.
 ///
 /// This is the asynchronous counterpart of

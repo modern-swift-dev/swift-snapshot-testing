@@ -196,6 +196,68 @@ import XCTest
     }
 }
 
+/// Asserts that a given value matches an inline string snapshot, suspending while the snapshot is
+/// taken.
+///
+/// Prefer this function over
+/// ``assertInlineSnapshot(of:as:message:options:matches:fileID:file:function:line:column:)`` in
+/// asynchronous tests. It lets work on the main actor run until the snapshot is taken.
+///
+/// - Parameters:
+///   - value: A value to compare against a snapshot.
+///   - snapshotting: A strategy for snapshotting and comparing values.
+///   - message: An optional description of the assertion, for inclusion in test results.
+///   - options: Options that control recording, timeout, and source rewriting.
+///   - expected: An optional closure that returns a previously generated snapshot. When omitted,
+///     the library will automatically write a snapshot into your test file at the call sight of
+///     the assertion.
+///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
+///     which this function was called.
+///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+///     which this function was called.
+///   - function: The function where the assertion occurs. The default is the name of the test
+///     method where you call this function.
+///   - line: The line number on which failure occurred. Defaults to the line number on which this
+///     function was called.
+///   - column: The column on which failure occurred. Defaults to the column on which this
+///     function was called.
+@MainActor public func assertInlineSnapshotAsync<Value>(
+    of value: @autoclosure () throws -> Value?,
+    as snapshotting: Snapshotting<Value, String>,
+    message: @autoclosure () -> String = "",
+    options: InlineSnapshotAssertionOptions = .init(),
+    matches expected: (() -> String)? = nil,
+    fileID: StaticString = #fileID,
+    file filePath: StaticString = #filePath,
+    function: StaticString = #function,
+    line: UInt = #line,
+    column: UInt = #column
+) async {
+    let snapshot: Result<String?, any Error>
+    do {
+        if let value = try value() {
+            snapshot = try await .success(takeSnapshotAsync(of: { value }, as: snapshotting, timeout: options.timeout))
+        } else {
+            snapshot = .success(nil)
+        }
+    } catch {
+        snapshot = .failure(error)
+    }
+    // NB: The snapshot is already taken, so assert it with a strategy that passes it through.
+    assertInlineSnapshot(
+        of: try snapshot.get(),
+        as: Snapshotting(pathExtension: snapshotting.pathExtension, diffing: snapshotting.diffing),
+        message: message(),
+        options: options,
+        matches: expected,
+        fileID: fileID,
+        file: filePath,
+        function: function,
+        line: line,
+        column: column
+    )
+}
+
 @available(*, deprecated, message: "Use 'options: InlineSnapshotAssertionOptions'.")
 @MainActor @_disfavoredOverload public func assertInlineSnapshot<Value>(
     of value: @autoclosure () throws -> Value?,
