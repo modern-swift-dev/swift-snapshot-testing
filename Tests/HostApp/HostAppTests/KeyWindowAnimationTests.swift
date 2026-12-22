@@ -46,7 +46,9 @@ extension KeyWindowSnapshotTests {
         #expect(redness(of: final) > 150)
 
         for style in FadeInScreen.Style.allCases {
-            let image = await withSnapshotTesting(animations: .enabled, settling: .untilStable()) {
+            // NB: Use a long quiet period, because a busy machine can pause the animation for a while.
+            let settling = SnapshotTestingConfiguration.Settling.untilStable(for: 1, timeout: 10)
+            let image = await withSnapshotTesting(animations: .enabled, settling: settling) {
                 await capture(FadeInScreen(style: style, duration: 0.5))
             }
             #expect(Diffing<UIImage>.image.diffV2(final, image) == nil, "\(style)")
