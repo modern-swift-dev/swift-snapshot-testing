@@ -3,6 +3,8 @@
 
     @available(iOS 10, macOS 10.15, *)
     @available(tvOS, unavailable) extension SFSpeechRecognizerAuthorizationStatus: CustomDumpStringConvertible {
+        /// The qualified case name, such as `SFSpeechRecognizerAuthorizationStatus.authorized`. A
+        /// case unknown to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .authorized:
@@ -22,6 +24,8 @@
 
     @available(iOS 10, macOS 10.15, *)
     @available(tvOS, unavailable) extension SFSpeechRecognitionTaskHint: CustomDumpStringConvertible {
+        /// The qualified case name, such as `SFSpeechRecognitionTaskHint.dictation`. A case unknown
+        /// to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .confirmation:
@@ -40,6 +44,8 @@
 
     @available(iOS 10, macOS 10.15, *)
     @available(tvOS, unavailable) extension SFSpeechRecognitionTaskState: CustomDumpStringConvertible {
+        /// The qualified case name, such as `SFSpeechRecognitionTaskState.running`. A case unknown
+        /// to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .canceling:

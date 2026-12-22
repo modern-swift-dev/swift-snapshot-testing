@@ -120,6 +120,10 @@
                 }
             }
 
+            /// The image strategy with precision given as separate arguments. It behaves like
+            /// `image(options:drawHierarchyInKeyWindow:layout:traits:settlingDelay:isOpaque:prepare:)`.
+            ///
+            /// `precision` and `perceptualPrecision` are collected into ``ImageSnapshotOptions``.
             @available(*, deprecated, message: "Use image(options:drawHierarchyInKeyWindow:layout:traits:settlingDelay:isOpaque:prepare:) instead") static func image(
                 drawHierarchyInKeyWindow: Bool = false,
                 precision: Float = 1,
@@ -191,6 +195,10 @@
                 }
             }
 
+            /// The image strategy with precision given as separate arguments. It behaves like
+            /// `image(options:layout:isOpaque:prepare:)`.
+            ///
+            /// `precision` and `perceptualPrecision` are collected into ``ImageSnapshotOptions``.
             @available(*, deprecated, message: "Use image(options:layout:isOpaque:prepare:) instead") static func image(
                 precision: Float = 1,
                 perceptualPrecision: Float = 1,
@@ -259,6 +267,10 @@
                 }
             }
 
+            /// The image strategy with precision given as separate arguments. It behaves like
+            /// `image(options:layout:isOpaque:)`.
+            ///
+            /// `precision` is stored in ``ImageSnapshotOptions``.
             @available(*, deprecated, message: "Use image(options:layout:isOpaque:) instead")
             @_disfavoredOverload static func image(
                 precision: Float = 1,

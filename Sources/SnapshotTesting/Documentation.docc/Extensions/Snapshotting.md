@@ -12,12 +12,13 @@
 - ``elementsDescription(numberFormatter:)-1g0wq``
 - ``elementsDescription(numberFormatter:)-8g5ik``
 - ``func(into:)``
-- ``image-34drn``
+- ``image-3qu9``
 - ``image-4k9c6``
 - ``image-4nvp5``
 - ``image-5ftbk``
+- ``image-6dlw3``
+- ``image-8awwl``
 - ``image-8eey6``
-- ``image-8ng2q``
 - ``json-745rx``
 - ``json-9cu20``
 - ``json(_:)``
@@ -26,8 +27,8 @@
 - ``plist(_:)``
 - ``raw``
 - ``raw(pretty:)``
-- ``recursiveDescription-227s4``
-- ``recursiveDescription-7anah``
+- ``recursiveDescription-4yeu9``
+- ``recursiveDescription-9o7``
 
 ### Defining a strategy
 

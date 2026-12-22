@@ -9,6 +9,8 @@
     @available(iOS 10, macOS 10.14, *)
     @available(tvOS, unavailable)
     @available(watchOS, unavailable) extension UNAlertStyle: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UNAlertStyle.banner`. A case unknown to the library is
+        /// shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .alert:
@@ -24,6 +26,8 @@
     }
 
     @available(iOS 10, macOS 10.14, tvOS 10, watchOS 3, *) extension UNAuthorizationOptions: CustomDumpReflectable {
+        /// Dumps the set as the names of the options it contains. Bits without a name are combined
+        /// into one `UNAuthorizationOptions(rawValue:)` element.
         public var customDumpMirror: Mirror {
             struct Option: CustomDumpStringConvertible {
                 var rawValue: UNAuthorizationOptions
@@ -90,6 +94,8 @@
     }
 
     @available(iOS 10, macOS 10.14, tvOS 10, watchOS 3, *) extension UNAuthorizationStatus: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UNAuthorizationStatus.provisional`. A case unknown to
+        /// the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .authorized:
@@ -110,6 +116,8 @@
 
     #if !os(macOS) && !targetEnvironment(macCatalyst)
         @available(iOS 15, macOS 12, tvOS 15, watchOS 8, *) extension UNNotificationInterruptionLevel: CustomDumpStringConvertible {
+            /// The qualified case name, such as `UNNotificationInterruptionLevel.passive`. A case
+            /// unknown to the library is shown with its raw value.
             public var customDumpDescription: String {
                 switch self {
                     case .active:
@@ -128,6 +136,9 @@
     #endif
 
     @available(iOS 10, macOS 10.14, tvOS 10, watchOS 3, *) extension UNNotificationPresentationOptions: CustomDumpReflectable {
+        /// Dumps the set as the names of the options it contains, including the deprecated `alert`.
+        /// Bits without a name are combined into one `UNNotificationPresentationOptions(rawValue:)`
+        /// element.
         public var customDumpMirror: Mirror {
             struct Option: CustomDumpStringConvertible {
                 var rawValue: UNNotificationPresentationOptions
@@ -172,6 +183,8 @@
     }
 
     @available(iOS 10, macOS 10.14, tvOS 10, watchOS 3, *) extension UNNotificationSetting: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UNNotificationSetting.enabled`. A case unknown to the
+        /// library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .disabled:
@@ -189,6 +202,8 @@
     @available(iOS 11, macOS 10.14, *)
     @available(tvOS, unavailable)
     @available(watchOS, unavailable) extension UNShowPreviewsSetting: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UNShowPreviewsSetting.whenAuthenticated`. A case
+        /// unknown to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .always:

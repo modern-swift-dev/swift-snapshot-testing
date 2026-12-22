@@ -14,6 +14,11 @@
 /// }
 /// ```
 public struct Async<Value>: Sendable {
+    /// Starts the operation, which passes its value to the callback on the main actor.
+    ///
+    /// The callback is expected once. In an assertion, an operation that never calls it fails when
+    /// the timeout expires. A failure inside a strategy provided by this library stops the process
+    /// when the strategy is run through this property instead of an assertion.
     public let run: @MainActor @Sendable (@escaping @MainActor @Sendable (Value) -> Void) -> Void
 
     /// Runs the operation like ``run``, but can be cancelled and reports a failure instead of

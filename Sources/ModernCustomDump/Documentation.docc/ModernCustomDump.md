@@ -265,7 +265,7 @@ few moments of hunting through the message to see that the only difference is th
 at the end of the name. The problem gets worse if the type is more complex, consisting of nested
 structures and large collections.
 
-This library also ships with an ``expectNoDifference(_:_:_:file:line:)`` function to mitigate
+This library also ships with an ``expectNoDifference(_:_:_:fileID:filePath:line:column:)`` function to mitigate
 these problems. It works like `XCTAssertEqual` except the failure message uses a nicely formatted
 diff to show exactly what is different between the two values:
 
@@ -287,7 +287,7 @@ expectNoDifference failed: …
 
 ### expectDifference
 
-``expectDifference(_:_:operation:changes:file:line:)-8xfxw`` provides the inverse of
+``expectDifference(_:_:operation:changes:fileID:filePath:line:column:)-8wdc1`` provides the inverse of
 `expectNoDifference`: it asserts that a value has a set of changes by evaluating a given
 expression before and after a given operation and then comparing the results.
 
@@ -328,12 +328,12 @@ expectDifference(counter) {
 
 ## Customization
 
-Custom Dump provides a few important ways to customize how a data type is dumped:
-``ModernCustomDumpStringConvertible``, ``CustomDumpReflectable``, and ``CustomDumpRepresentable``.
+ModernCustomDump provides a few important ways to customize how a data type is dumped:
+``CustomDumpStringConvertible``, ``CustomDumpReflectable``, and ``CustomDumpRepresentable``.
 
 ### CustomDumpStringConvertible
 
-The ``ModernCustomDumpStringConvertible`` protocol provides a simple way of converting a type to a raw
+The ``CustomDumpStringConvertible`` protocol provides a simple way of converting a type to a raw
 string for the purpose of dumping. It is most appropriate for types that have a simple, un-nested
 internal representation, and typically its output fits on a single line, for example dates, UUIDs,
 URLs, etc:
@@ -351,7 +351,7 @@ customDump(URL(string: "https://www.pointfree.co/")!)
 URL(https://www.pointfree.co/)
 ```
 
-Custom Dump also uses this protocol internally to provide more useful output for enums imported from
+ModernCustomDump also uses this protocol internally to provide more useful output for enums imported from
 Objective-C:
 
 ```swift
@@ -366,12 +366,12 @@ customDump(UNNotificationSetting.disabled)
 dump:
 - __C.UNNotificationSetting
 customDump:
-UNNotificationSettings.disabled
+UNNotificationSetting.disabled
 ```
 
 ### CustomDumpReflectable
 
-The ``ModernCustomDumpReflectable`` protocol provides a more comprehensive way of dumping a type into a
+The ``CustomDumpReflectable`` protocol provides a more comprehensive way of dumping a type into a
 more structured output. It allows you to construct a custom mirror that describes the structure that
 should be dumped. You can omit, add, and replace fields, or even change the "display style" of how
 the structure is dumped.
@@ -427,7 +427,7 @@ extension ID: CustomDumpRepresentable {
   }
 }
 
-customDump(ID(rawValue: "deadbeef")
+customDump(ID(rawValue: "deadbeef"))
 ```
 ```text
 "deadbeef"
@@ -447,10 +447,10 @@ customDump(ID(rawValue: "deadbeef")
 ### Test support
 
 - ``expectNoDifference(_:_:_:fileID:filePath:line:column:)``
-- ``expectDifference(_:_:operation:changes:fileID:filePath:line:column:)-5fu8q``
+- ``expectDifference(_:_:operation:changes:fileID:filePath:line:column:)-8wdc1``
 
 ### Customizing output
 
-- ``ModernCustomDumpStringConvertible``
-- ``ModernCustomDumpRepresentable``
-- ``ModernCustomDumpReflectable``
+- ``CustomDumpStringConvertible``
+- ``CustomDumpRepresentable``
+- ``CustomDumpReflectable``

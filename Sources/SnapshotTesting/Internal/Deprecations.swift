@@ -3,6 +3,10 @@ import XCTest
 
 // Deprecated after 1.18.9:
 
+/// Asserts that a value matches a reference on disk, with the record mode given as a `Bool`.
+///
+/// `true` records every snapshot, `false` records only missing ones, and `nil` uses the configured
+/// record mode.
 @available(
     *, deprecated,
     message: "Use overload with 'record: SnapshotTestingConfiguration.Record?'"
@@ -33,6 +37,11 @@ import XCTest
     )
 }
 
+/// Asserts that a value matches one reference for each named strategy, with the record mode given
+/// as a `Bool`.
+///
+/// `true` records every snapshot, `false` records only missing ones, and `nil` uses the configured
+/// record mode.
 @available(
     *, deprecated,
     message: "Use overload with 'record: SnapshotTestingConfiguration.Record?'"
@@ -61,6 +70,11 @@ import XCTest
     )
 }
 
+/// Asserts that a value matches one reference for each strategy, with the record mode given as a
+/// `Bool`.
+///
+/// `true` records every snapshot, `false` records only missing ones, and `nil` uses the configured
+/// record mode.
 @available(
     *, deprecated,
     message: "Use overload with 'record: SnapshotTestingConfiguration.Record?'"
@@ -89,6 +103,10 @@ import XCTest
     )
 }
 
+/// Verifies that a value matches a reference on disk, with the record mode given as a `Bool`.
+///
+/// `true` records every snapshot, `false` records only missing ones, and `nil` uses the configured
+/// record mode. Returns a failure message, or `nil` if the value matches.
 @available(
     *, deprecated,
     message: "Use overload with 'record: SnapshotTestingConfiguration.Record?'"
@@ -132,6 +150,11 @@ private extension SnapshotTestingConfiguration.Record {
 
 // Deprecated after 1.11.1:
 
+/// The older form of `assertSnapshot` that labels the value `matching:`.
+///
+/// `true` records every snapshot, `false` records only missing ones, and `nil` uses the configured
+/// record mode. This overload does not forward the caller's file ID, so reference storage resolved
+/// against the test target fails to find it.
 @available(*, deprecated, renamed: "assertSnapshot(of:as:named:record:timeout:file:testName:line:)") @MainActor public func assertSnapshot<Value>(
     matching value: @autoclosure () throws -> Value,
     as snapshotting: Snapshotting<Value, some Any>,
@@ -154,6 +177,11 @@ private extension SnapshotTestingConfiguration.Record {
     )
 }
 
+/// The older form of `assertSnapshots` for named strategies that labels the value `matching:`.
+///
+/// `true` records every snapshot, `false` records only missing ones, and `nil` uses the configured
+/// record mode. This overload does not forward the caller's file ID, so reference storage resolved
+/// against the test target fails to find it.
 @available(
     *, deprecated, renamed: "assertSnapshots(of:as:named:record:timeout:file:testName:line:)"
 ) @MainActor public func assertSnapshots<Value>(
@@ -176,6 +204,11 @@ private extension SnapshotTestingConfiguration.Record {
     )
 }
 
+/// The older form of `assertSnapshots` for a list of strategies that labels the value `matching:`.
+///
+/// `true` records every snapshot, `false` records only missing ones, and `nil` uses the configured
+/// record mode. This overload does not forward the caller's file ID, so reference storage resolved
+/// against the test target fails to find it.
 @available(
     *, deprecated, renamed: "assertSnapshots(of:as:named:record:timeout:file:testName:line:)"
 ) @MainActor public func assertSnapshots<Value>(
@@ -198,6 +231,12 @@ private extension SnapshotTestingConfiguration.Record {
     )
 }
 
+/// The older form of `verifySnapshot` that labels the value `matching:`.
+///
+/// `true` records every snapshot, `false` records only missing ones, and `nil` uses the configured
+/// record mode. Returns a failure message, or `nil` if the value matches. This overload does not
+/// forward the caller's file ID, so reference storage resolved against the test target fails to
+/// find it.
 @available(
     *, deprecated,
     renamed: "verifySnapshot(of:as:named:record:snapshotDirectory:timeout:file:testName:line:)"
@@ -225,9 +264,13 @@ private extension SnapshotTestingConfiguration.Record {
     )
 }
 
+/// The former name for test case classes. It is now `XCTestCase` itself.
 @available(*, deprecated, renamed: "XCTestCase")
 public typealias SnapshotTestCase = XCTestCase
 
+/// The former name of `isRecording`. Reading returns whether the record mode records everything.
+/// Setting `true` sets the global mode to record everything, and `false` to record only missing
+/// snapshots.
 @available(*, deprecated, renamed: "isRecording") public var record: Bool {
     get { isRecording }
     set { isRecording = newValue }

@@ -18,6 +18,10 @@
                 .scnScene(options: options, size: size)
             }
 
+            /// The image strategy with precision given as separate arguments. It behaves like
+            /// `image(options:size:)`.
+            ///
+            /// `precision` and `perceptualPrecision` are collected into ``ImageSnapshotOptions``.
             @available(*, deprecated, message: "Use image(options:size:) instead") static func image(precision: Float = 1, perceptualPrecision: Float = 1, size: CGSize)
                 -> Snapshotting {
                 .image(
@@ -39,6 +43,10 @@
                 .scnScene(options: options, size: size)
             }
 
+            /// The image strategy with precision given as separate arguments. It behaves like
+            /// `image(options:size:)`.
+            ///
+            /// `precision` and `perceptualPrecision` are collected into ``ImageSnapshotOptions``.
             @available(*, deprecated, message: "Use image(options:size:) instead") static func image(precision: Float = 1, perceptualPrecision: Float = 1, size: CGSize)
                 -> Snapshotting {
                 .image(

@@ -2,6 +2,8 @@
     public import CoreMotion
 
     @available(iOS 11, watchOS 4, *) extension CMAuthorizationStatus: CustomDumpStringConvertible {
+        /// The qualified case name, such as `CMAuthorizationStatus.authorized`. A case unknown to
+        /// the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .authorized:
@@ -19,6 +21,8 @@
     }
 
     extension CMDeviceMotion.SensorLocation: CustomDumpStringConvertible {
+        /// The qualified case name, such as `CMDeviceMotion.SensorLocation.headphoneLeft`. A case
+        /// unknown to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .default:
@@ -37,6 +41,8 @@
     @available(macOS, unavailable)
     @available(tvOS, unavailable)
     @available(watchOS 7.2, *) extension CMFallDetectionEvent.UserResolution: CustomDumpStringConvertible {
+        /// The qualified case name, such as `CMFallDetectionEvent.UserResolution.confirmed`. A case
+        /// unknown to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .confirmed:
@@ -55,6 +61,8 @@
     }
 
     extension CMMotionActivityConfidence: CustomDumpStringConvertible {
+        /// The qualified case name, such as `CMMotionActivityConfidence.high`. A case unknown to
+        /// the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .high:
@@ -70,6 +78,8 @@
     }
 
     @available(iOS 10, watchOS 3, *) extension CMPedometerEventType: CustomDumpStringConvertible {
+        /// The qualified case name, such as `CMPedometerEventType.pause`. A case unknown to the
+        /// library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .pause:

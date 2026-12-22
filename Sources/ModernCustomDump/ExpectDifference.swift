@@ -6,11 +6,10 @@ import IssueReporting
 /// This function evaluates a given expression before and after a given operation and then compares
 /// the results. The comparison is done by invoking the `changes` closure with a mutable version of
 /// the initial value, and then asserting that the modifications made match the final value using
-/// ``expectNoDifference``.
+/// ``expectNoDifference(_:_:_:fileID:filePath:line:column:)``.
 ///
 /// For example, given a very simple counter structure, we can write a test against its incrementing
 /// functionality:
-/// `
 /// ```swift
 /// struct Counter {
 ///   var count = 0
@@ -52,6 +51,14 @@ import IssueReporting
 ///     against in the `changes` closure.
 ///   - updateExpectingResult: A closure that asserts how the expression changed by supplying a
 ///     mutable version of the initial value. This value must be modified to match the final value.
+///   - fileID: The file ID where the failure occurs. The default is the file ID of the test case
+///     where you call this function.
+///   - filePath: The file path where the failure occurs. The default is the file path of the test
+///     case where you call this function.
+///   - line: The line number where the failure occurs. The default is the line number where you
+///     call this function.
+///   - column: The column where the failure occurs. The default is the column where you call this
+///     function.
 public func expectDifference<T: Equatable>(
     _ expression: @autoclosure () throws -> T,
     _ message: @autoclosure () -> String? = nil,
@@ -87,7 +94,7 @@ public func expectDifference<T: Equatable>(
 /// Expects that a value has a set of changes.
 ///
 /// An async version of
-/// ``expectDifference(_:_:operation:changes:fileID:filePath:line:column:)-5fu8q``.
+/// ``expectDifference(_:_:operation:changes:fileID:filePath:line:column:)-8wdc1``.
 public nonisolated(nonsending) func expectDifference<T: Equatable>(
     _ expression: @autoclosure () throws -> T,
     _ message: @autoclosure () -> String? = nil,

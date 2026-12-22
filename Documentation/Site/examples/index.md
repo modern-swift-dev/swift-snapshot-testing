@@ -1,6 +1,6 @@
 ---
 title: "Examples"
-description: "Examples for Swift Testing, XCTest, SwiftUI previews, inline snapshots, and CustomDump."
+description: "Examples for Swift Testing, XCTest, SwiftUI previews, inline snapshots, and custom dumps."
 ---
 
 Examples
@@ -40,6 +40,7 @@ import SnapshotTesting
 import XCTest
 
 final class SettingsTests: XCTestCase {
+  @MainActor
   func testSettings() {
     assertSnapshot(of: SettingsView(), as: .image)
   }
@@ -91,22 +92,37 @@ For short text output, keep the expected result beside the assertion. The inline
 
 ```swift
 import InlineSnapshotTesting
+import Testing
 
-assertInlineSnapshot(of: user, as: .json) {
-  """
-  { "name" : "Blob" }
-  """
+@MainActor
+struct UserTests {
+  @Test func userJSON() {
+    assertInlineSnapshot(of: user, as: .json) {
+      """
+      {
+        "name" : "Blob"
+      }
+      """
+    }
+  }
 }
 ```
 
 ## Custom dumps
 
-Use the CustomDump strategy when a structural representation is more useful than JSON or a screenshot.
+Use the `.customDump` strategy when a structural representation is more useful than JSON or a screenshot.
 
 *ResponseTests.swift*
 
 ```swift
+import SnapshotTesting
 import SnapshotTestingCustomDump
+import Testing
 
-assertSnapshot(of: response, as: .customDump)
+@MainActor
+struct ResponseTests {
+  @Test func responseBody() {
+    assertSnapshot(of: response, as: .customDump)
+  }
+}
 ```

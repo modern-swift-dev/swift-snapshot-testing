@@ -116,12 +116,36 @@ public func resetAccessedSnapshotPaths() {
 
 /// Options that customize a snapshot assertion.
 public struct SnapshotAssertionOptions: Sendable {
+    /// The record mode for this assertion. When `nil`, the mode from `withSnapshotTesting` or the
+    /// `snapshots` trait applies, then the `SNAPSHOT_TESTING_RECORD` environment variable, then
+    /// ``SnapshotTestingConfiguration/Record-swift.struct/missing``.
     public var record: SnapshotTestingConfiguration.Record?
+    /// The diff tool that formats the failure message. When `nil`, the configured tool applies, or
+    /// ``SnapshotTestingConfiguration/DiffTool-swift.struct/default``.
     public var diffTool: SnapshotTestingConfiguration.DiffTool?
+    /// The path of the directory that holds reference files, used as is. When `nil`, the configured
+    /// ``SnapshotTestingConfiguration/ReferenceStorage-swift.enum`` applies, or
+    /// `__Snapshots__/<test file name>` next to the test file.
     public var snapshotDirectory: String?
+    /// The directory that receives the new output of a failed comparison, in a subdirectory named
+    /// after the test file. When `nil` or blank, the `SNAPSHOT_ARTIFACTS` environment variable
+    /// applies, then the temporary directory.
+    ///
+    /// Setting a directory here also stops missing references, and references re-recorded by
+    /// ``SnapshotTestingConfiguration/Record-swift.struct/failed``, from being written.
     public var artifactsDirectory: String?
+    /// The number of seconds to wait for the strategy to produce the snapshot.
     public var timeout: TimeInterval
 
+    /// Creates assertion options. A `nil` argument leaves the corresponding setting to the
+    /// surrounding configuration or its default.
+    ///
+    /// - Parameters:
+    ///   - record: The record mode.
+    ///   - diffTool: The diff tool that formats failure messages.
+    ///   - snapshotDirectory: The directory that holds reference files.
+    ///   - artifactsDirectory: The directory that receives the output of failed comparisons.
+    ///   - timeout: The number of seconds to wait for a snapshot.
     public init(
         record: SnapshotTestingConfiguration.Record? = nil,
         diffTool: SnapshotTestingConfiguration.DiffTool? = nil,
@@ -136,30 +160,37 @@ public struct SnapshotAssertionOptions: Sendable {
         self.timeout = timeout
     }
 
+    /// Returns a copy with the given record mode. `nil` restores the inherited mode.
     public func recording(_ record: SnapshotTestingConfiguration.Record?) -> Self {
         var copy = self
         copy.record = record
         return copy
     }
 
+    /// Returns a copy with the given diff tool. `nil` restores the inherited tool.
     public func usingDiffTool(_ diffTool: SnapshotTestingConfiguration.DiffTool?) -> Self {
         var copy = self
         copy.diffTool = diffTool
         return copy
     }
 
+    /// Returns a copy that reads and records references in the given directory. See
+    /// ``snapshotDirectory``.
     public func savingSnapshots(in snapshotDirectory: String?) -> Self {
         var copy = self
         copy.snapshotDirectory = snapshotDirectory
         return copy
     }
 
+    /// Returns a copy that writes the output of failed comparisons to the given directory. See
+    /// ``artifactsDirectory``.
     public func savingArtifacts(in artifactsDirectory: String?) -> Self {
         var copy = self
         copy.artifactsDirectory = artifactsDirectory
         return copy
     }
 
+    /// Returns a copy that waits up to the given number of seconds for a snapshot.
     public func waiting(upTo timeout: TimeInterval) -> Self {
         var copy = self
         copy.timeout = timeout
@@ -176,7 +207,7 @@ public struct SnapshotAssertionOptions: Sendable {
 ///   - options: Options controlling recording, diffing, directories, and timeout.
 ///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
 ///     which this function was called.
-///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+///   - filePath: The file in which failure occurred. Defaults to the file path of the test case in
 ///     which this function was called.
 ///   - testName: The name of the test in which failure occurred. Defaults to the function name of
 ///     the test case in which this function was called.
@@ -218,6 +249,11 @@ public struct SnapshotAssertionOptions: Sendable {
     )
 }
 
+/// Asserts that a value matches a reference on disk, with each option passed as a separate
+/// argument.
+///
+/// The arguments are collected into ``SnapshotAssertionOptions`` and passed to
+/// ``assertSnapshot(of:as:named:options:fileID:file:testName:line:column:)``.
 @available(*, deprecated, message: "Use the 'options:' parameter instead.")
 @MainActor @_disfavoredOverload public func assertSnapshot<Value>(
     of value: @autoclosure () throws -> Value,
@@ -260,7 +296,7 @@ public struct SnapshotAssertionOptions: Sendable {
 ///   - options: Options controlling recording, diffing, directories, and timeout.
 ///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
 ///     which this function was called.
-///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+///   - filePath: The file in which failure occurred. Defaults to the file path of the test case in
 ///     which this function was called.
 ///   - testName: The name of the test in which failure occurred. Defaults to the function name of
 ///     the test case in which this function was called.
@@ -293,6 +329,11 @@ public struct SnapshotAssertionOptions: Sendable {
     }
 }
 
+/// Asserts that a value matches one reference for each named strategy, with each option passed as a
+/// separate argument.
+///
+/// The options are collected into ``SnapshotAssertionOptions``. Each dictionary key names its
+/// reference.
 @available(*, deprecated, message: "Use the 'options:' parameter instead.")
 @MainActor @_disfavoredOverload public func assertSnapshots<Value>(
     of value: @autoclosure () throws -> Value,
@@ -330,7 +371,7 @@ public struct SnapshotAssertionOptions: Sendable {
 ///   - options: Options controlling recording, diffing, directories, and timeout.
 ///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
 ///     which this function was called.
-///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+///   - filePath: The file in which failure occurred. Defaults to the file path of the test case in
 ///     which this function was called.
 ///   - testName: The name of the test in which failure occurred. Defaults to the function name of
 ///     the test case in which this function was called.
@@ -362,6 +403,11 @@ public struct SnapshotAssertionOptions: Sendable {
     }
 }
 
+/// Asserts that a value matches one reference for each strategy, with each option passed as a
+/// separate argument.
+///
+/// The options are collected into ``SnapshotAssertionOptions``. The references are unnamed, so they
+/// follow the configured snapshot naming.
 @available(*, deprecated, message: "Use the 'options:' parameter instead.")
 @MainActor @_disfavoredOverload public func assertSnapshots<Value>(
     of value: @autoclosure () throws -> Value,
@@ -433,12 +479,16 @@ public struct SnapshotAssertionOptions: Sendable {
 ///   - snapshotting: A strategy for serializing, deserializing, and comparing values.
 ///   - name: An optional description of the snapshot.
 ///   - options: Options controlling recording, diffing, directories, and timeout.
-///   - file: The file in which failure occurred. Defaults to the file name of the test case in
+///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
+///     which this function was called.
+///   - filePath: The file in which failure occurred. Defaults to the file path of the test case in
 ///     which this function was called.
 ///   - testName: The name of the test in which failure occurred. Defaults to the function name of
 ///     the test case in which this function was called.
 ///   - line: The line number on which failure occurred. Defaults to the line number on which this
 ///     function was called.
+///   - column: The column on which failure occurred. Defaults to the column on which this function
+///     was called.
 /// - Returns: A failure message or, if the value matches, nil.
 @MainActor public func verifySnapshot<Value, Format>(
     of value: @autoclosure () throws -> Value,
@@ -690,6 +740,11 @@ public struct SnapshotAssertionOptions: Sendable {
     }
 }
 
+/// Verifies that a value matches a reference on disk, with each option passed as a separate
+/// argument.
+///
+/// The arguments are collected into ``SnapshotAssertionOptions``. Returns a failure message, or
+/// `nil` if the value matches. It does not record a test issue.
 @available(*, deprecated, message: "Use the 'options:' parameter instead.")
 @MainActor @_disfavoredOverload public func verifySnapshot<Value>(
     of value: @autoclosure () throws -> Value,
@@ -743,7 +798,7 @@ public struct SnapshotAssertionOptions: Sendable {
 ///   - options: Options controlling recording, diffing, directories, and timeout.
 ///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
 ///     which this function was called.
-///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+///   - filePath: The file in which failure occurred. Defaults to the file path of the test case in
 ///     which this function was called.
 ///   - testName: The name of the test in which failure occurred. Defaults to the function name of
 ///     the test case in which this function was called.
@@ -797,7 +852,7 @@ public struct SnapshotAssertionOptions: Sendable {
 ///   - options: Options controlling recording, diffing, directories, and timeout.
 ///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
 ///     which this function was called.
-///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+///   - filePath: The file in which failure occurred. Defaults to the file path of the test case in
 ///     which this function was called.
 ///   - testName: The name of the test in which failure occurred. Defaults to the function name of
 ///     the test case in which this function was called.
@@ -841,7 +896,7 @@ public struct SnapshotAssertionOptions: Sendable {
 ///   - options: Options controlling recording, diffing, directories, and timeout.
 ///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
 ///     which this function was called.
-///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+///   - filePath: The file in which failure occurred. Defaults to the file path of the test case in
 ///     which this function was called.
 ///   - testName: The name of the test in which failure occurred. Defaults to the function name of
 ///     the test case in which this function was called.
@@ -886,7 +941,7 @@ public struct SnapshotAssertionOptions: Sendable {
 ///   - options: Options controlling recording, diffing, directories, and timeout.
 ///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
 ///     which this function was called.
-///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+///   - filePath: The file in which failure occurred. Defaults to the file path of the test case in
 ///     which this function was called.
 ///   - testName: The name of the test in which failure occurred. Defaults to the function name of
 ///     the test case in which this function was called.

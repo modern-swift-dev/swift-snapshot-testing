@@ -92,6 +92,14 @@ public struct Diffing<Value>: Sendable {
         self.diffV2 = diffV2
     }
 
+    /// Creates a diffing strategy whose comparison returns ``DiffAttachment`` values.
+    ///
+    /// - Parameters:
+    ///   - toData: Converts a value to the data written to a reference file.
+    ///   - fromData: Reads a value back from the data of a reference file.
+    ///   - diffV2: Compares the reference value with the new value. Returns `nil` if they match, or
+    ///     a failure message and files to attach to the test results.
+    /// - Returns: The diffing strategy.
     public static func diff(
         toData: @escaping @MainActor @Sendable (_ value: Value) -> Data,
         fromData: @escaping @MainActor @Sendable (_ data: Data) -> Value,
@@ -103,8 +111,14 @@ public struct Diffing<Value>: Sendable {
     }
 }
 
+/// A file to attach to the test results when a comparison fails.
 public enum DiffAttachment {
+    /// An XCTest attachment. It is ignored in Swift Testing tests.
     @available(*, deprecated)
     case xcTest(XCTAttachment)
+    /// The contents of a file and its name.
+    ///
+    /// Swift Testing records it as an attachment. XCTest attaches it only when the tests are run by
+    /// Xcode, taking the content type from the name's extension.
     case data(Data, name: String)
 }

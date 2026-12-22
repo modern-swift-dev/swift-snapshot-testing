@@ -43,6 +43,10 @@
             }
         }
 
+        /// The image strategy with precision given as separate arguments. It behaves like
+        /// `image(options:isOpaque:)`.
+        ///
+        /// `precision` and `perceptualPrecision` are collected into ``ImageSnapshotOptions``.
         @available(*, deprecated, message: "Use image(options:isOpaque:) instead") static func image(
             precision: Float,
             perceptualPrecision: Float = 1,
@@ -89,6 +93,10 @@
             }
         }
 
+        /// The image strategy with precision given as separate arguments. It behaves like
+        /// `image(options:traits:isOpaque:)`.
+        ///
+        /// `precision` and `perceptualPrecision` are collected into ``ImageSnapshotOptions``.
         @available(*, deprecated, message: "Use image(options:traits:isOpaque:) instead") static func image(
             precision: Float = 1,
             perceptualPrecision: Float = 1,

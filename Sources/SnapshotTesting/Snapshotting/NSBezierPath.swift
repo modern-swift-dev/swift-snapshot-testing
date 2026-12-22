@@ -35,19 +35,23 @@
             }
         }
 
+        /// The image strategy with precision given as separate arguments. It behaves like
+        /// `image(options:)`.
+        ///
+        /// `precision` and `perceptualPrecision` are collected into ``ImageSnapshotOptions``.
         @available(*, deprecated, message: "Use image(options:) instead") static func image(precision: Float = 1, perceptualPrecision: Float = 1) -> Snapshotting {
             .image(options: .init(precision: precision, perceptualPrecision: perceptualPrecision))
         }
     }
 
     @MainActor public extension Snapshotting where Value == NSBezierPath, Format == String {
-        /// A snapshot strategy for comparing bezier paths based on pixel equality.
+        /// A snapshot strategy for comparing bezier paths based on element descriptions.
         @available(macOS 11.0, *)
         @available(iOS 11.0, *) static var elementsDescription: Snapshotting {
             .elementsDescription(numberFormatter: defaultNumberFormatter)
         }
 
-        /// A snapshot strategy for comparing bezier paths based on pixel equality.
+        /// A snapshot strategy for comparing bezier paths based on element descriptions.
         ///
         /// - Parameter numberFormatter: The number formatter used for formatting points.
         @available(macOS 11.0, *)

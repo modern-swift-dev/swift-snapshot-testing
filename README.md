@@ -331,6 +331,7 @@ assertSnapshot(of: user, as: .plist)
 In fact, _any_ value can be snapshot-tested using `SnapshotTestingCustomDump`!
 
 ``` swift
+import SnapshotTesting
 import SnapshotTestingCustomDump
 
 assertSnapshot(of: user, as: .customDump)

@@ -64,7 +64,7 @@ import XCTest
 ///     the assertion.
 ///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
 ///     which this function was called.
-///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+///   - filePath: The file in which failure occurred. Defaults to the file path of the test case in
 ///     which this function was called.
 ///   - function: The function where the assertion occurs. The default is the name of the test
 ///     method where you call this function.
@@ -213,7 +213,7 @@ import XCTest
 ///     the assertion.
 ///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
 ///     which this function was called.
-///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+///   - filePath: The file in which failure occurred. Defaults to the file path of the test case in
 ///     which this function was called.
 ///   - function: The function where the assertion occurs. The default is the name of the test
 ///     method where you call this function.
@@ -258,6 +258,11 @@ import XCTest
     )
 }
 
+/// Asserts that a value matches an inline string snapshot, with each option passed as a separate
+/// argument.
+///
+/// The arguments are collected into ``InlineSnapshotAssertionOptions`` and passed to
+/// ``assertInlineSnapshot(of:as:message:options:matches:fileID:file:function:line:column:)``.
 @available(*, deprecated, message: "Use 'options: InlineSnapshotAssertionOptions'.")
 @MainActor @_disfavoredOverload public func assertInlineSnapshot<Value>(
     of value: @autoclosure () throws -> Value?,
@@ -356,7 +361,7 @@ public struct InlineSnapshotSyntaxDescriptor: Hashable, Sendable {
     ///   - message: An optional description of the assertion, for inclusion in test results.
     ///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case
     ///     in which this function was called.
-    ///   - file: The file in which failure occurred. Defaults to the file path of the test case in
+    ///   - filePath: The file in which failure occurred. Defaults to the file path of the test case in
     ///     which this function was called.
     ///   - line: The line number on which failure occurred. Defaults to the line number on which
     ///     this function was called.

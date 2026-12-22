@@ -5,6 +5,9 @@
     // swiftlint:disable deployment_target
 
     @available(iOS 13.4, macOS 10.15.4, tvOS 13.4, watchOS 6.2, *) extension CLLocation: CustomDumpReflectable {
+        /// Dumps the coordinate, altitude, accuracies, course, speed, timestamp, source
+        /// information, ellipsoidal altitude, and floor. `sourceInformation` is omitted when `nil`,
+        /// while a missing floor is shown as `floor: nil`.
         public var customDumpMirror: Mirror {
             let children: KeyValuePairs<String, Any?> = [
                 "coordinate": coordinate,
@@ -35,6 +38,7 @@
     }
 
     @available(iOS 15, macOS 12, tvOS 15, watchOS 8, *) extension CLLocationSourceInformation: CustomDumpReflectable {
+        /// Dumps `isProducedByAccessory` and `isSimulatedBySoftware`.
         public var customDumpMirror: Mirror {
             Mirror(
                 self,
@@ -48,12 +52,15 @@
     }
 
     extension CLFloor: CustomDumpReflectable {
+        /// Dumps the floor's `level`.
         public var customDumpMirror: Mirror {
             Mirror(self, children: ["level": level], displayStyle: .class)
         }
     }
 
     extension CLAccuracyAuthorization: CustomDumpStringConvertible {
+        /// The qualified case name, such as `CLAccuracyAuthorization.fullAccuracy`. A case unknown
+        /// to the library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .fullAccuracy:
@@ -67,6 +74,8 @@
     }
 
     extension CLActivityType: CustomDumpStringConvertible {
+        /// The qualified case name, such as `CLActivityType.fitness`. A case unknown to the library
+        /// is shown with its raw value. This includes `maritime`, which has no name here.
         public var customDumpDescription: String {
             switch self {
                 case .airborne:
@@ -86,6 +95,8 @@
     }
 
     extension CLAuthorizationStatus: CustomDumpStringConvertible {
+        /// The qualified case name, such as `CLAuthorizationStatus.denied`. A case unknown to the
+        /// library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .authorizedAlways:
@@ -105,6 +116,8 @@
     }
 
     extension CLDeviceOrientation: CustomDumpStringConvertible {
+        /// The qualified case name, such as `CLDeviceOrientation.portrait`. A case unknown to the
+        /// library is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .faceUp:
@@ -131,6 +144,8 @@
     @available(tvOS, unavailable)
     @available(visionOS, unavailable)
     @available(watchOS, unavailable) extension CLProximity: CustomDumpStringConvertible {
+        /// The qualified case name, such as `CLProximity.near`. A case unknown to the library is
+        /// shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .far:
@@ -151,6 +166,7 @@
     @available(tvOS, unavailable)
     @available(visionOS, unavailable)
     @available(watchOS, unavailable) extension CLRegionState: CustomDumpStringConvertible {
+        /// The qualified case name, such as `CLRegionState.inside`.
         public var customDumpDescription: String {
             switch self {
                 case .inside:
