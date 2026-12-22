@@ -39,7 +39,7 @@ test-ios:
 	set -o pipefail && \
 	xcodebuild test \
 		-scheme swift-snapshot-testing-Package \
-		-destination platform="iOS Simulator,name=iPhone 17 Pro,OS=27.2" | mint run --no-install cpisciotta/xcbeautify -q
+		-destination platform="iOS Simulator,name=iPhone 18 Pro,OS=27.2" | mint run --no-install cpisciotta/xcbeautify -q
 
 # Runs the key-window tests, which need a host application.
 test-ios-host:
@@ -60,7 +60,7 @@ test-tvos:
 	set -o pipefail && \
 	xcodebuild test \
 		-scheme swift-snapshot-testing-Package \
-		-destination platform="tvOS Simulator,name=Apple TV 4K (3rd generation),OS=27.2" | mint run --no-install cpisciotta/xcbeautify -q
+		-destination platform="tvOS Simulator,name=Apple TV 4K (4th generation),OS=27.2" | mint run --no-install cpisciotta/xcbeautify -q
 
 test-watchos:
 	set -o pipefail && \
