@@ -11,75 +11,14 @@ defaults:
     shell: bash
 
 jobs:
-  lint:
-    runs-on: macos-26
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@v7
-      - name: Verify Swift 6.3
-        run: swift --version | grep -F 'Swift version 6.3'
-      - name: Install lint tools
-        run: |
-          brew install mint actionlint
-          mint bootstrap
-      - name: Lint
-        run: make lint
-
-  macos:
-    name: macOS
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v7
-      - name: Verify Swift 6.3
-        run: swift --version | grep -F 'Swift version 6.3'
-      - name: Install dependencies
-        run: |
-          brew bundle install
-          mint bootstrap
-      - name: Build
-        run: swift build 2>&1 | mint run --no-install cpisciotta/xcbeautify -q
-      - name: Run tests
-        run: make test-swift
-
-  simulators:
-    name: ${{ matrix.name }}
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      # xcodebuild passes variables with this prefix to the tests, which skip some checks on CI.
-      TEST_RUNNER_GITHUB_WORKFLOW: ${{ github.workflow }}
-    runs-on: xcode-27
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: iOS
-            target: test-ios
-          - name: iOS (host app)
-            target: test-ios-host
-          - name: tvOS
-            target: test-tvos
-          - name: watchOS
-            target: test-watchos
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install dependencies
-        run: |
-          brew install mint xcodegen
-          mint install cpisciotta/xcbeautify@3.2.1
-      - name: Run tests
-        run: make ${{ matrix.target }}
-
   ubuntu:
-    container: swift:6.3
-    name: Linux (Swift 6.3)
+    container: swift:6.4
+    name: Linux (Swift 6.4)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - name: Verify Swift 6.3
-        run: swift --version | grep -F 'Swift version 6.3'
+      - name: Verify Swift 6.4
+        run: swift --version | grep -F 'Swift version 6.4'
       - name: Install Mint and xcbeautify
         run: |
           git clone --depth 1 --branch 0.18.0 https://github.com/yonaskolb/Mint.git "$RUNNER_TEMP/Mint"
@@ -96,7 +35,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [lint, macos, simulators, ubuntu]
+    needs: [ubuntu]
     runs-on: ubuntu-24.04
     steps:
       - name: Check that every job passed

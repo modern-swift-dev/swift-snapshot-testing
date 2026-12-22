@@ -26,7 +26,7 @@ test-linux:
 		--rm \
 		-v "$(PWD):$(PWD)" \
 		-w "$(PWD)" \
-		swift:6.3 \
+		swift:6.4 \
 		bash -c 'swift test'
 
 test-macos:
@@ -39,7 +39,7 @@ test-ios:
 	set -o pipefail && \
 	xcodebuild test \
 		-scheme swift-snapshot-testing-Package \
-		-destination platform="iOS Simulator,name=iPhone 18 Pro,OS=27.2" | mint run --no-install cpisciotta/xcbeautify -q
+		-destination platform="iOS Simulator,name=iPhone 18 Pro,OS=27.3" | mint run --no-install cpisciotta/xcbeautify -q
 
 # Runs the key-window tests, which need a host application.
 test-ios-host:
@@ -48,7 +48,7 @@ test-ios-host:
 	xcodebuild test \
 		-project Tests/HostApp/HostApp.xcodeproj \
 		-scheme HostAppTests \
-		-destination platform="iOS Simulator,name=iPhone 18 Pro,OS=27.2" | mint run --no-install cpisciotta/xcbeautify -q
+		-destination platform="iOS Simulator,name=iPhone 18 Pro,OS=27.3" | mint run --no-install cpisciotta/xcbeautify -q
 
 test: test-swift
 
@@ -60,13 +60,13 @@ test-tvos:
 	set -o pipefail && \
 	xcodebuild test \
 		-scheme swift-snapshot-testing-Package \
-		-destination platform="tvOS Simulator,name=Apple TV 4K (4th generation),OS=27.2" | mint run --no-install cpisciotta/xcbeautify -q
+		-destination platform="tvOS Simulator,name=Apple TV 4K (4th generation),OS=27.3" | mint run --no-install cpisciotta/xcbeautify -q
 
 test-watchos:
 	set -o pipefail && \
 	xcodebuild test \
 		-scheme swift-snapshot-testing-Package \
-		-destination platform="watchOS Simulator,name=Apple Watch Series 12 (46mm),OS=27.2" | mint run --no-install cpisciotta/xcbeautify -q
+		-destination platform="watchOS Simulator,name=Apple Watch Series 12 (46mm),OS=27.3" | mint run --no-install cpisciotta/xcbeautify -q
 
 test-all: test-swift test-macos test-ios test-ios-host test-tvos test-watchos test-linux
 
