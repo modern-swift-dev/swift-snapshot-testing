@@ -91,3 +91,13 @@ jobs:
         run: swift build 2>&1 | mint run --no-install cpisciotta/xcbeautify -q
       - name: Test
         run: swift test 2>&1 | mint run --no-install cpisciotta/xcbeautify -q
+
+  # The status check that the branch rules for main require.
+  ci:
+    name: CI
+    if: always()
+    needs: [lint, macos, simulators, ubuntu]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check that every job passed
+        run: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
