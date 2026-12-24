@@ -1,4 +1,4 @@
-// swift-tools-version:6.2
+// swift-tools-version: 6.4
 
 import PackageDescription
 
@@ -47,7 +47,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/swiftlang/swift-docc-plugin", exact: "1.5.0"),
-        .package(url: "https://github.com/pointfreeco/xctest-dynamic-overlay", from: "1.2.2"),
+        .package(url: "https://github.com/pointfreeco/swift-issue-reporting", from: "2.1.0"),
         .package(url: "https://github.com/swiftlang/swift-syntax", "509.0.0" ..< "605.0.0")
     ],
     targets: [
@@ -72,7 +72,7 @@ let package = Package(
         .target(
             name: "ModernCustomDump",
             dependencies: [
-                .product(name: "IssueReporting", package: "xctest-dynamic-overlay")
+                .product(name: "IssueReporting", package: "swift-issue-reporting")
             ],
             swiftSettings: customDumpSwiftSettings
         ),
@@ -80,7 +80,7 @@ let package = Package(
             name: "ModernCustomDumpTests",
             dependencies: [
                 "ModernCustomDump",
-                .product(name: "IssueReportingTestSupport", package: "xctest-dynamic-overlay")
+                .product(name: "IssueReportingTestSupport", package: "swift-issue-reporting")
             ],
             swiftSettings: customDumpSwiftSettings
         ),

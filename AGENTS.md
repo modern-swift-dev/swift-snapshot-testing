@@ -16,7 +16,7 @@ These instructions apply to the entire repository.
 
 ## Project Layout
 
-- `Package.swift`: Swift 6.3 package manifest and supported platforms.
+- `Package.swift`: Swift 6.4 package manifest and supported platforms.
 - `Sources/`: library targets.
 - `Tests/`: test targets, fixtures, and reference snapshots.
 - `Makefile`: canonical setup, lint, format, and test commands.

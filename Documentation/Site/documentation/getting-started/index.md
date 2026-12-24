@@ -7,7 +7,7 @@ Getting started
 
 # A snapshot test in a few minutes.
 
-Use SnapshotTesting in a test target. It supports Swift 6.3, iOS 17, macOS 13, tvOS 17, watchOS 10, and Linux. Image snapshots need a native UI framework.
+Use SnapshotTesting in a test target. It supports Swift 6.4, iOS 17, macOS 13, tvOS 17, watchOS 10, and Linux. Image snapshots need a native UI framework.
 
 ## Install the package
 
