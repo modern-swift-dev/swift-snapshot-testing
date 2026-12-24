@@ -576,7 +576,13 @@ final class SnapshotTestingTests: BaseTestCase {
                 view.addSubview(skView)
 
                 // NB: The first web view of a process can take several seconds to load on a busy machine.
-                assertSnapshot(of: view, as: .image, named: platform, options: .init(timeout: 30))
+                // WebKit places the emoji at one of two subpixel positions, which changes its antialiasing.
+                assertSnapshot(
+                    of: view,
+                    as: .image(options: .init(precision: 0.97, perceptualPrecision: 0.95)),
+                    named: platform,
+                    options: .init(timeout: 30)
+                )
             }
         }
     #endif
