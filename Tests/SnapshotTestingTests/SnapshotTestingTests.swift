@@ -2313,6 +2313,19 @@ final class SnapshotTestingTests: BaseTestCase {
         }
     #endif
 
+    #if os(iOS)
+        func testWebViewWithoutViewport() {
+            // NB: The first web view of a process is slower to load, which hides a snapshot taken too early.
+            for _ in 1 ... 5 {
+                let webView = WKWebView(frame: .init(x: 0, y: 0, width: 50, height: 50))
+                webView.loadHTMLString("🌎", baseURL: nil)
+                let view = UIView(frame: .init(x: 0, y: 0, width: 100, height: 50))
+                view.addSubview(webView)
+                assertSnapshot(of: view, as: .image, named: platform, options: .init(timeout: 30))
+            }
+        }
+    #endif
+
     func testViewWithZeroHeightOrWidth() async {
         #if os(iOS) || os(tvOS)
             var rect = CGRect(x: 0, y: 0, width: 350, height: 0)

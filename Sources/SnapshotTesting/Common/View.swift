@@ -896,7 +896,7 @@
                     return withScaledWindow(self, perform: perform)
                 #else
                     #if os(iOS)
-                        let window = UIWindow()
+                        let window = WindowWithoutSafeArea()
                         window.addSubview(self)
                     #endif
                     return perform()
@@ -930,7 +930,12 @@
                                     return
                                 }
                                 let configuration = WKSnapshotConfiguration()
-                                configuration.afterScreenUpdates = false
+                                #if os(iOS)
+                                    // NB: A page that has just loaded isn't laid out yet, and may still scale to fit the view.
+                                    configuration.afterScreenUpdates = true
+                                #else
+                                    configuration.afterScreenUpdates = false
+                                #endif
                                 wkWebView.takeSnapshot(with: configuration) { image, error in
                                     guard let image else {
                                         completion(.failure(error ?? SnapshotError("WKWebView snapshot did not return an image.")))
@@ -961,6 +966,15 @@
             }
         #endif
     }
+
+    #if os(iOS)
+        /// A window that doesn't inset the content of scrolling views, such as web views, by the device's safe area.
+        private final class WindowWithoutSafeArea: UIWindow {
+            override var safeAreaInsets: UIEdgeInsets {
+                .zero
+            }
+        }
+    #endif
 
     #if os(iOS) || os(macOS)
         @MainActor private final class WebViewLoadObserver {
