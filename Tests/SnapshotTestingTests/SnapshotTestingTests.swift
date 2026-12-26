@@ -561,7 +561,10 @@ final class SnapshotTestingTests: BaseTestCase {
             // NB: CircleCI crashes while trying to instantiate SKView.
             if !ProcessInfo.processInfo.environment.keys.contains("GITHUB_WORKFLOW") {
                 let webView = WKWebView(frame: .init(x: 0, y: 0, width: 50, height: 50))
-                webView.loadHTMLString("🌎", baseURL: nil)
+                // NB: Without a viewport, WebKit on iOS lays the page out 980 points wide and then shrinks it to fit. The
+                // snapshot can be taken before or after that, which moves the emoji.
+                let viewport = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+                webView.loadHTMLString("\(viewport)🌎", baseURL: nil)
 
                 let skView = SKView(frame: .init(x: 50, y: 0, width: 50, height: 50))
                 let scene = SKScene(size: .init(width: 50, height: 50))
@@ -576,13 +579,7 @@ final class SnapshotTestingTests: BaseTestCase {
                 view.addSubview(skView)
 
                 // NB: The first web view of a process can take several seconds to load on a busy machine.
-                // WebKit places the emoji at one of two subpixel positions, which changes its antialiasing.
-                assertSnapshot(
-                    of: view,
-                    as: .image(options: .init(precision: 0.97, perceptualPrecision: 0.95)),
-                    named: platform,
-                    options: .init(timeout: 30)
-                )
+                assertSnapshot(of: view, as: .image, named: platform, options: .init(timeout: 30))
             }
         }
     #endif
