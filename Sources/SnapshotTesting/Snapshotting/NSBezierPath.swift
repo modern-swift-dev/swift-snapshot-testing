@@ -44,18 +44,18 @@
         }
     }
 
+    @available(iOS 11.0, *)
+    @available(macOS 11.0, *)
     @MainActor public extension Snapshotting where Value == NSBezierPath, Format == String {
         /// A snapshot strategy for comparing bezier paths based on element descriptions.
-        @available(macOS 11.0, *)
-        @available(iOS 11.0, *) static var elementsDescription: Snapshotting {
+        static var elementsDescription: Snapshotting {
             .elementsDescription(numberFormatter: defaultNumberFormatter)
         }
 
         /// A snapshot strategy for comparing bezier paths based on element descriptions.
         ///
         /// - Parameter numberFormatter: The number formatter used for formatting points.
-        @available(macOS 11.0, *)
-        @available(iOS 11.0, *) static func elementsDescription(numberFormatter: NumberFormatter) -> Snapshotting {
+        static func elementsDescription(numberFormatter: NumberFormatter) -> Snapshotting {
             let namesByType: [NSBezierPath.ElementType: String] = [
                 .moveTo: "MoveTo",
                 .lineTo: "LineTo",

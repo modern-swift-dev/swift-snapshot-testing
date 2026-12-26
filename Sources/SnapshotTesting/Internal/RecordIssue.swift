@@ -6,17 +6,17 @@ import XCTest
 
 var isSwiftTesting: Bool {
     #if canImport(Testing)
-        return Test.current != nil
+        Test.current != nil
     #else
-        return false
+        false
     #endif
 }
 
 var isParameterizedTest: Bool {
     #if canImport(Testing)
-        return Test.Case.current?.isParameterized == true
+        Test.Case.current?.isParameterized == true
     #else
-        return false
+        false
     #endif
 }
 

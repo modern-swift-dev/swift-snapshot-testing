@@ -1,5 +1,9 @@
 import Foundation
 @_spi(Internals) import SnapshotTesting
+import SwiftParser
+import SwiftSyntax
+import SwiftSyntaxBuilder
+import XCTest
 
 /// Options that control inline snapshot assertions.
 public struct InlineSnapshotAssertionOptions: Sendable {
@@ -44,11 +48,6 @@ public struct InlineSnapshotAssertionOptions: Sendable {
         return options
     }
 }
-
-import SwiftParser
-import SwiftSyntax
-import SwiftSyntaxBuilder
-import XCTest
 
 /// Asserts that a given value matches an inline string snapshot.
 ///

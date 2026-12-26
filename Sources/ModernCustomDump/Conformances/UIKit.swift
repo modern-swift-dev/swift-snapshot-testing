@@ -11,19 +11,19 @@
         public var customDumpDescription: String {
             switch self {
                 case .began:
-                    return "UIGestureRecognizer.State.began"
+                    "UIGestureRecognizer.State.began"
                 case .cancelled:
-                    return "UIGestureRecognizer.State.cancelled"
+                    "UIGestureRecognizer.State.cancelled"
                 case .changed:
-                    return "UIGestureRecognizer.State.changed"
+                    "UIGestureRecognizer.State.changed"
                 case .ended:
-                    return "UIGestureRecognizer.State.ended"
+                    "UIGestureRecognizer.State.ended"
                 case .failed:
-                    return "UIGestureRecognizer.State.failed"
+                    "UIGestureRecognizer.State.failed"
                 case .possible:
-                    return "UIGestureRecognizer.State.possible"
+                    "UIGestureRecognizer.State.possible"
                 @unknown default:
-                    return "UIGestureRecognizer.State.(@unknown default, rawValue: \(self.rawValue))"
+                    "UIGestureRecognizer.State.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -35,16 +35,15 @@
         public var customDumpDescription: String {
             switch self {
                 case .always:
-                    return "UIScrollView.ContentInsetAdjustmentBehavior.always"
+                    "UIScrollView.ContentInsetAdjustmentBehavior.always"
                 case .automatic:
-                    return "UIScrollView.ContentInsetAdjustmentBehavior.automatic"
+                    "UIScrollView.ContentInsetAdjustmentBehavior.automatic"
                 case .never:
-                    return "UIScrollView.ContentInsetAdjustmentBehavior.never"
+                    "UIScrollView.ContentInsetAdjustmentBehavior.never"
                 case .scrollableAxes:
-                    return "UIScrollView.ContentInsetAdjustmentBehavior.scrollableAxes"
+                    "UIScrollView.ContentInsetAdjustmentBehavior.scrollableAxes"
                 @unknown default:
-                    return
-                        "UIScrollView.ContentInsetAdjustmentBehavior.(@unknown default, rawValue: \(self.rawValue))"
+                    "UIScrollView.ContentInsetAdjustmentBehavior.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -56,13 +55,13 @@
         public var customDumpDescription: String {
             switch self {
                 case .dark:
-                    return "UIUserInterfaceStyle.dark"
+                    "UIUserInterfaceStyle.dark"
                 case .light:
-                    return "UIUserInterfaceStyle.light"
+                    "UIUserInterfaceStyle.light"
                 case .unspecified:
-                    return "UIUserInterfaceStyle.unspecified"
+                    "UIUserInterfaceStyle.unspecified"
                 @unknown default:
-                    return "UIUserInterfaceStyle.(@unknown default, rawValue: \(self.rawValue))"
+                    "UIUserInterfaceStyle.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -132,21 +131,21 @@
         public var customDumpDescription: String {
             switch self {
                 case .automatic:
-                    return "UISplitViewController.DisplayMode.automatic"
+                    "UISplitViewController.DisplayMode.automatic"
                 case .secondaryOnly:
-                    return "UISplitViewController.DisplayMode.secondaryOnly"
+                    "UISplitViewController.DisplayMode.secondaryOnly"
                 case .oneBesideSecondary:
-                    return "UISplitViewController.DisplayMode.oneBesideSecondary"
+                    "UISplitViewController.DisplayMode.oneBesideSecondary"
                 case .oneOverSecondary:
-                    return "UISplitViewController.DisplayMode.oneOverSecondary"
+                    "UISplitViewController.DisplayMode.oneOverSecondary"
                 case .twoBesideSecondary:
-                    return "UISplitViewController.DisplayMode.twoBesideSecondary"
+                    "UISplitViewController.DisplayMode.twoBesideSecondary"
                 case .twoOverSecondary:
-                    return "UISplitViewController.DisplayMode.twoOverSecondary"
+                    "UISplitViewController.DisplayMode.twoOverSecondary"
                 case .twoDisplaceSecondary:
-                    return "UISplitViewController.DisplayMode.twoDisplaceSecondary"
+                    "UISplitViewController.DisplayMode.twoDisplaceSecondary"
                 @unknown default:
-                    return "UISplitViewController.DisplayMode.(@unknown default, rawValue: \(self.rawValue))"
+                    "UISplitViewController.DisplayMode.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -159,14 +158,13 @@
         public var customDumpDescription: String {
             switch self {
                 case .automatic:
-                    return "UISplitViewController.DisplayModeButtonVisibility.automatic"
+                    "UISplitViewController.DisplayModeButtonVisibility.automatic"
                 case .never:
-                    return "UISplitViewController.DisplayModeButtonVisibility.never"
+                    "UISplitViewController.DisplayModeButtonVisibility.never"
                 case .always:
-                    return "UISplitViewController.DisplayModeButtonVisibility.always"
+                    "UISplitViewController.DisplayModeButtonVisibility.always"
                 @unknown default:
-                    return
-                        "UISplitViewController.DisplayModeButtonVisibility.(@unknown default, rawValue: \(self.rawValue))"
+                    "UISplitViewController.DisplayModeButtonVisibility.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
 
@@ -179,16 +177,15 @@
         public var customDumpDescription: String {
             switch self {
                 case .automatic:
-                    return "UISplitViewController.SplitBehavior.automatic"
+                    "UISplitViewController.SplitBehavior.automatic"
                 case .tile:
-                    return "UISplitViewController.SplitBehavior.tile"
+                    "UISplitViewController.SplitBehavior.tile"
                 case .overlay:
-                    return "UISplitViewController.SplitBehavior.overlay"
+                    "UISplitViewController.SplitBehavior.overlay"
                 case .displace:
-                    return "UISplitViewController.SplitBehavior.displace"
+                    "UISplitViewController.SplitBehavior.displace"
                 @unknown default:
-                    return
-                        "UISplitViewController.SplitBehavior.(@unknown default, rawValue: \(self.rawValue))"
+                    "UISplitViewController.SplitBehavior.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
 
@@ -201,17 +198,17 @@
         public var customDumpDescription: String {
             switch self {
                 case .primary:
-                    return "UISplitViewController.Column.primary"
+                    "UISplitViewController.Column.primary"
                 case .supplementary:
-                    return "UISplitViewController.Column.supplementary"
+                    "UISplitViewController.Column.supplementary"
                 case .secondary:
-                    return "UISplitViewController.Column.secondary"
+                    "UISplitViewController.Column.secondary"
                 case .compact:
-                    return "UISplitViewController.Column.compact"
+                    "UISplitViewController.Column.compact"
                 case .inspector:
-                    return "UISplitViewController.Column.inspector"
+                    "UISplitViewController.Column.inspector"
                 @unknown default:
-                    return "UISplitViewController.Column.(@unknown default, rawValue: \(self.rawValue))"
+                    "UISplitViewController.Column.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -223,13 +220,13 @@
         public var customDumpDescription: String {
             switch self {
                 case .unspecified:
-                    return "UISplitViewController.Style.unspecified"
+                    "UISplitViewController.Style.unspecified"
                 case .doubleColumn:
-                    return "UISplitViewController.Style.doubleColumn"
+                    "UISplitViewController.Style.doubleColumn"
                 case .tripleColumn:
-                    return "UISplitViewController.Style.tripleColumn"
+                    "UISplitViewController.Style.tripleColumn"
                 @unknown default:
-                    return "UISplitViewController.Style.(@unknown default, rawValue: \(self.rawValue))"
+                    "UISplitViewController.Style.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -241,11 +238,11 @@
         public var customDumpDescription: String {
             switch self {
                 case .leading:
-                    return "UISplitViewController.PrimaryEdge.leading"
+                    "UISplitViewController.PrimaryEdge.leading"
                 case .trailing:
-                    return "UISplitViewController.PrimaryEdge.trailing"
+                    "UISplitViewController.PrimaryEdge.trailing"
                 @unknown default:
-                    return "UISplitViewController.PrimaryEdge.(@unknown default, rawValue: \(self.rawValue))"
+                    "UISplitViewController.PrimaryEdge.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -258,12 +255,11 @@
         public var customDumpDescription: String {
             switch self {
                 case .none:
-                    return "UISplitViewController.BackgroundStyle.none"
+                    "UISplitViewController.BackgroundStyle.none"
                 case .sidebar:
-                    return "UISplitViewController.BackgroundStyle.sidebar"
+                    "UISplitViewController.BackgroundStyle.sidebar"
                 @unknown default:
-                    return
-                        "UISplitViewController.BackgroundStyle.(@unknown default, rawValue: \(self.rawValue))"
+                    "UISplitViewController.BackgroundStyle.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -275,14 +271,13 @@
         public var customDumpDescription: String {
             switch self {
                 case .none:
-                    return "UISplitViewController.LayoutEnvironment.none"
+                    "UISplitViewController.LayoutEnvironment.none"
                 case .expanded:
-                    return "UISplitViewController.LayoutEnvironment.expanded"
+                    "UISplitViewController.LayoutEnvironment.expanded"
                 case .collapsed:
-                    return "UISplitViewController.LayoutEnvironment.collapsed"
+                    "UISplitViewController.LayoutEnvironment.collapsed"
                 @unknown default:
-                    return
-                        "UISplitViewController.LayoutEnvironment.(@unknown default, rawValue: \(self.rawValue))"
+                    "UISplitViewController.LayoutEnvironment.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }

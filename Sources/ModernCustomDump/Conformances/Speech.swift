@@ -8,16 +8,15 @@
         public var customDumpDescription: String {
             switch self {
                 case .authorized:
-                    return "SFSpeechRecognizerAuthorizationStatus.authorized"
+                    "SFSpeechRecognizerAuthorizationStatus.authorized"
                 case .denied:
-                    return "SFSpeechRecognizerAuthorizationStatus.denied"
+                    "SFSpeechRecognizerAuthorizationStatus.denied"
                 case .notDetermined:
-                    return "SFSpeechRecognizerAuthorizationStatus.notDetermined"
+                    "SFSpeechRecognizerAuthorizationStatus.notDetermined"
                 case .restricted:
-                    return "SFSpeechRecognizerAuthorizationStatus.restricted"
+                    "SFSpeechRecognizerAuthorizationStatus.restricted"
                 @unknown default:
-                    return
-                        "SFSpeechRecognizerAuthorizationStatus.(@unknown default, rawValue: \(self.rawValue))"
+                    "SFSpeechRecognizerAuthorizationStatus.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -29,15 +28,15 @@
         public var customDumpDescription: String {
             switch self {
                 case .confirmation:
-                    return "SFSpeechRecognitionTaskHint.confirmation"
+                    "SFSpeechRecognitionTaskHint.confirmation"
                 case .dictation:
-                    return "SFSpeechRecognitionTaskHint.dictation"
+                    "SFSpeechRecognitionTaskHint.dictation"
                 case .search:
-                    return "SFSpeechRecognitionTaskHint.search"
+                    "SFSpeechRecognitionTaskHint.search"
                 case .unspecified:
-                    return "SFSpeechRecognitionTaskHint.unspecified"
+                    "SFSpeechRecognitionTaskHint.unspecified"
                 @unknown default:
-                    return "SFSpeechRecognitionTaskHint.(@unknown default, rawValue: \(self.rawValue))"
+                    "SFSpeechRecognitionTaskHint.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -49,17 +48,17 @@
         public var customDumpDescription: String {
             switch self {
                 case .canceling:
-                    return "SFSpeechRecognitionTaskState.canceling"
+                    "SFSpeechRecognitionTaskState.canceling"
                 case .completed:
-                    return "SFSpeechRecognitionTaskState.completed"
+                    "SFSpeechRecognitionTaskState.completed"
                 case .finishing:
-                    return "SFSpeechRecognitionTaskState.finishing"
+                    "SFSpeechRecognitionTaskState.finishing"
                 case .running:
-                    return "SFSpeechRecognitionTaskState.running"
+                    "SFSpeechRecognitionTaskState.running"
                 case .starting:
-                    return "SFSpeechRecognitionTaskState.starting"
+                    "SFSpeechRecognitionTaskState.starting"
                 @unknown default:
-                    return "SFSpeechRecognitionTaskState.(@unknown default, rawValue: \(self.rawValue))"
+                    "SFSpeechRecognitionTaskState.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }

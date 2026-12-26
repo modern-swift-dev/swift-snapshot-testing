@@ -76,7 +76,7 @@ public func withSnapshotTesting<R>(
     calendar: Calendar? = nil,
     animations: SnapshotTestingConfiguration.Animations? = nil,
     settling: SnapshotTestingConfiguration.Settling? = nil,
-    isolation: isolated (any Actor)? = #isolation,
+    isolation: isolated any Actor? = #isolation,
     operation: () async throws -> R
 ) async rethrows -> R {
     try await withSnapshotTesting(
@@ -109,7 +109,7 @@ public func withSnapshotTesting<R>(
 /// Customizes snapshot testing for the duration of an asynchronous operation.
 public func withSnapshotTesting<R>(
     _ configuration: SnapshotTestingConfiguration,
-    isolation: isolated (any Actor)? = #isolation,
+    isolation: isolated any Actor? = #isolation,
     operation: () async throws -> R
 ) async rethrows -> R {
     try await SnapshotTestingConfiguration.$current.withValue(configuration.resolved) {

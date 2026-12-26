@@ -10,17 +10,17 @@
         public var customDumpDescription: String {
             switch self {
                 case .purchasing:
-                    return "SKPaymentTransactionState.purchasing"
+                    "SKPaymentTransactionState.purchasing"
                 case .purchased:
-                    return "SKPaymentTransactionState.purchased"
+                    "SKPaymentTransactionState.purchased"
                 case .failed:
-                    return "SKPaymentTransactionState.failed"
+                    "SKPaymentTransactionState.failed"
                 case .restored:
-                    return "SKPaymentTransactionState.restored"
+                    "SKPaymentTransactionState.restored"
                 case .deferred:
-                    return "SKPaymentTransactionState.deferred"
+                    "SKPaymentTransactionState.deferred"
                 @unknown default:
-                    return "SKPaymentTransactionState.(@unknown default, rawValue: \(self.rawValue))"
+                    "SKPaymentTransactionState.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -31,15 +31,15 @@
         public var customDumpDescription: String {
             switch self {
                 case .day:
-                    return "SKProduct.PeriodUnit.day"
+                    "SKProduct.PeriodUnit.day"
                 case .week:
-                    return "SKProduct.PeriodUnit.week"
+                    "SKProduct.PeriodUnit.week"
                 case .month:
-                    return "SKProduct.PeriodUnit.month"
+                    "SKProduct.PeriodUnit.month"
                 case .year:
-                    return "SKProduct.PeriodUnit.year"
+                    "SKProduct.PeriodUnit.year"
                 @unknown default:
-                    return "SKProduct.PeriodUnit.(@unknown default, rawValue: \(self.rawValue))"
+                    "SKProduct.PeriodUnit.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }

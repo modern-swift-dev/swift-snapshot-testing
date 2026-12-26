@@ -1,7 +1,7 @@
 #if canImport(Testing)
     import Foundation
-    import Testing
     @_spi(Internals) import SnapshotTesting
+    import Testing
 
     extension BaseSuite {
         struct SnapshotsTraitTests {

@@ -497,7 +497,10 @@ final class SnapshotTestingTests: BaseTestCase {
 
     func testCaseIterable() async {
         enum Direction: String, CaseIterable {
-            case up, down, left, right
+            case up
+            case down
+            case left
+            case right
             var rotatedLeft: Direction {
                 switch self {
                     case .up: .left

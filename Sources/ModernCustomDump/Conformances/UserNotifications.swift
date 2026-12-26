@@ -14,13 +14,13 @@
         public var customDumpDescription: String {
             switch self {
                 case .alert:
-                    return "UNAlertStyle.alert"
+                    "UNAlertStyle.alert"
                 case .banner:
-                    return "UNAlertStyle.banner"
+                    "UNAlertStyle.banner"
                 case .none:
-                    return "UNAlertStyle.none"
+                    "UNAlertStyle.none"
                 @unknown default:
-                    return "UNAlertStyle.(@unknown default, rawValue: \(self.rawValue))"
+                    "UNAlertStyle.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -37,25 +37,25 @@
                     // swiftlint:disable switch_case_alignment
                     switch self.rawValue {
                         case .alert:
-                            return "UNAuthorizationOptions.alert"
+                            "UNAuthorizationOptions.alert"
                         #if os(iOS) || os(watchOS)
                             case legacyAnnouncement:
-                                return "UNAuthorizationOptions.announcement"
+                                "UNAuthorizationOptions.announcement"
                         #endif
                     case .badge:
-                            return "UNAuthorizationOptions.badge"
+                            "UNAuthorizationOptions.badge"
                     case .carPlay:
-                            return "UNAuthorizationOptions.carPlay"
+                            "UNAuthorizationOptions.carPlay"
                     case .criticalAlert:
-                            return "UNAuthorizationOptions.criticalAlert"
+                            "UNAuthorizationOptions.criticalAlert"
                     case .providesAppNotificationSettings:
-                            return "UNAuthorizationOptions.providesAppNotificationSettings"
+                            "UNAuthorizationOptions.providesAppNotificationSettings"
                     case .provisional:
-                            return "UNAuthorizationOptions.provisional"
+                            "UNAuthorizationOptions.provisional"
                     case .sound:
-                            return "UNAuthorizationOptions.sound"
+                            "UNAuthorizationOptions.sound"
                     default:
-                            return "UNAuthorizationOptions(rawValue: \(self.rawValue))"
+                            "UNAuthorizationOptions(rawValue: \(self.rawValue))"
                     }
                     // swiftlint:enable switch_case_alignment
                 }
@@ -99,17 +99,17 @@
         public var customDumpDescription: String {
             switch self {
                 case .authorized:
-                    return "UNAuthorizationStatus.authorized"
+                    "UNAuthorizationStatus.authorized"
                 case .denied:
-                    return "UNAuthorizationStatus.denied"
+                    "UNAuthorizationStatus.denied"
                 case .ephemeral:
-                    return "UNAuthorizationStatus.ephemeral"
+                    "UNAuthorizationStatus.ephemeral"
                 case .notDetermined:
-                    return "UNAuthorizationStatus.notDetermined"
+                    "UNAuthorizationStatus.notDetermined"
                 case .provisional:
-                    return "UNAuthorizationStatus.provisional"
+                    "UNAuthorizationStatus.provisional"
                 @unknown default:
-                    return "UNAuthorizationStatus.(@unknown default, rawValue: \(self.rawValue))"
+                    "UNAuthorizationStatus.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -121,15 +121,15 @@
             public var customDumpDescription: String {
                 switch self {
                     case .active:
-                        return "UNNotificationInterruptionLevel.active"
+                        "UNNotificationInterruptionLevel.active"
                     case .critical:
-                        return "UNNotificationInterruptionLevel.critical"
+                        "UNNotificationInterruptionLevel.critical"
                     case .passive:
-                        return "UNNotificationInterruptionLevel.passive"
+                        "UNNotificationInterruptionLevel.passive"
                     case .timeSensitive:
-                        return "UNNotificationInterruptionLevel.timeSensitive"
+                        "UNNotificationInterruptionLevel.timeSensitive"
                     @unknown default:
-                        return "UNNotificationInterruptionLevel.(@unknown default, rawValue: \(self.rawValue))"
+                        "UNNotificationInterruptionLevel.(@unknown default, rawValue: \(self.rawValue))"
                 }
             }
         }
@@ -188,13 +188,13 @@
         public var customDumpDescription: String {
             switch self {
                 case .disabled:
-                    return "UNNotificationSetting.disabled"
+                    "UNNotificationSetting.disabled"
                 case .enabled:
-                    return "UNNotificationSetting.enabled"
+                    "UNNotificationSetting.enabled"
                 case .notSupported:
-                    return "UNNotificationSetting.notSupported"
+                    "UNNotificationSetting.notSupported"
                 @unknown default:
-                    return "UNNotificationSetting.(@unknown default, rawValue: \(self.rawValue))"
+                    "UNNotificationSetting.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -207,13 +207,13 @@
         public var customDumpDescription: String {
             switch self {
                 case .always:
-                    return "UNShowPreviewsSetting.always"
+                    "UNShowPreviewsSetting.always"
                 case .never:
-                    return "UNShowPreviewsSetting.never"
+                    "UNShowPreviewsSetting.never"
                 case .whenAuthenticated:
-                    return "UNShowPreviewsSetting.whenAuthenticated"
+                    "UNShowPreviewsSetting.whenAuthenticated"
                 @unknown default:
-                    return "UNShowPreviewsSetting.(@unknown default, rawValue: \(self.rawValue))"
+                    "UNShowPreviewsSetting.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }

@@ -229,10 +229,10 @@ extension NSTimeZone: CustomDumpRepresentable {
     /// Dumps the value as `TimeZone`.
     public var customDumpValue: Any {
         #if os(iOS) || os(macOS) || os(tvOS) || os(watchOS)
-            return self as TimeZone
+            self as TimeZone
         #else
             // NB: Cannot cast directly to `TimeZone` on Linux
-            return TimeZone(identifier: self.name) as Any
+            TimeZone(identifier: self.name) as Any
         #endif
     }
 }

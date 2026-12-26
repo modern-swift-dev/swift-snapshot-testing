@@ -7,16 +7,15 @@
         public var customDumpDescription: String {
             switch self {
                 case .levelL:
-                    return "CIQRCodeDescriptor.ErrorCorrectionLevel.levelL"
+                    "CIQRCodeDescriptor.ErrorCorrectionLevel.levelL"
                 case .levelM:
-                    return "CIQRCodeDescriptor.ErrorCorrectionLevel.levelM"
+                    "CIQRCodeDescriptor.ErrorCorrectionLevel.levelM"
                 case .levelQ:
-                    return "CIQRCodeDescriptor.ErrorCorrectionLevel.levelQ"
+                    "CIQRCodeDescriptor.ErrorCorrectionLevel.levelQ"
                 case .levelH:
-                    return "CIQRCodeDescriptor.ErrorCorrectionLevel.levelH"
+                    "CIQRCodeDescriptor.ErrorCorrectionLevel.levelH"
                 @unknown default:
-                    return
-                        "CIQRCodeDescriptor.ErrorCorrectionLevel.(@unknown default, rawValue: \(self.rawValue))"
+                    "CIQRCodeDescriptor.ErrorCorrectionLevel.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -28,20 +27,19 @@
             switch self {
 
                 case .v000:
-                    return "CIDataMatrixCodeDescriptor.ECCVersion.v000"
+                    "CIDataMatrixCodeDescriptor.ECCVersion.v000"
                 case .v050:
-                    return "CIDataMatrixCodeDescriptor.ECCVersion.v050"
+                    "CIDataMatrixCodeDescriptor.ECCVersion.v050"
                 case .v080:
-                    return "CIDataMatrixCodeDescriptor.ECCVersion.v080"
+                    "CIDataMatrixCodeDescriptor.ECCVersion.v080"
                 case .v100:
-                    return "CIDataMatrixCodeDescriptor.ECCVersion.v100"
+                    "CIDataMatrixCodeDescriptor.ECCVersion.v100"
                 case .v140:
-                    return "CIDataMatrixCodeDescriptor.ECCVersion.v140"
+                    "CIDataMatrixCodeDescriptor.ECCVersion.v140"
                 case .v200:
-                    return "CIDataMatrixCodeDescriptor.ECCVersion.v200"
+                    "CIDataMatrixCodeDescriptor.ECCVersion.v200"
                 @unknown default:
-                    return
-                        "CIDataMatrixCodeDescriptor.ECCVersion.(@unknown default, rawValue: \(self.rawValue))"
+                    "CIDataMatrixCodeDescriptor.ECCVersion.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -52,13 +50,13 @@
         public var customDumpDescription: String {
             switch self {
                 case .none:
-                    return "CIRenderDestinationAlphaMode.none"
+                    "CIRenderDestinationAlphaMode.none"
                 case .premultiplied:
-                    return "CIRenderDestinationAlphaMode.premultiplied"
+                    "CIRenderDestinationAlphaMode.premultiplied"
                 case .unpremultiplied:
-                    return "CIRenderDestinationAlphaMode.unpremultiplied"
+                    "CIRenderDestinationAlphaMode.unpremultiplied"
                 @unknown default:
-                    return "CIRenderDestinationAlphaMode.(@unknown default, rawValue: \(self.rawValue)"
+                    "CIRenderDestinationAlphaMode.(@unknown default, rawValue: \(self.rawValue)"
             }
         }
     }

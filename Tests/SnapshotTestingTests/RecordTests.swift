@@ -190,8 +190,10 @@ class RecordTests: BaseTestCase {
         #endif
         try Data("42".utf8).write(to: snapshotURL)
         let modifiedDate =
-            try XCTUnwrap(try FileManager.default
-                .attributesOfItem(atPath: snapshotURL.path)[FileAttributeKey.modificationDate] as? Date)
+            try XCTUnwrap(
+                try FileManager.default
+                    .attributesOfItem(atPath: snapshotURL.path)[FileAttributeKey.modificationDate] as? Date
+            )
 
         withSnapshotTesting(record: .failed) {
             assertSnapshot(of: 42, as: .json)

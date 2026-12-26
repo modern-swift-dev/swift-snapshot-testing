@@ -226,7 +226,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                 guard collapseUnchanged else {
                     return
                 }
-                if areInIncreasingOrder == nil && unchangedBuffer.count == 1 {
+                if areInIncreasingOrder == nil, unchangedBuffer.count == 1 {
                     let child = unchangedBuffer[0]
                     print(
                         _customDump(
@@ -699,16 +699,14 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                    let rhs = String(stringProtocol: rhs),
                    lhs.contains(where: \.isNewline) || rhs.contains(where: \.isNewline) {
                     let lhsMirror = Mirror(
-                        customDumpReflecting:
-                        lhs.isEmpty
+                        customDumpReflecting: lhs.isEmpty
                             ? []
                             : lhs
                             .split(separator: "\n", omittingEmptySubsequences: false)
                             .map(Line.init(rawValue:))
                     )
                     let rhsMirror = Mirror(
-                        customDumpReflecting:
-                        rhs.isEmpty
+                        customDumpReflecting: rhs.isEmpty
                             ? []
                             : rhs
                             .split(separator: "\n", omittingEmptySubsequences: false)

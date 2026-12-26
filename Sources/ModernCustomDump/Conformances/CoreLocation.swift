@@ -64,11 +64,11 @@
         public var customDumpDescription: String {
             switch self {
                 case .fullAccuracy:
-                    return "CLAccuracyAuthorization.fullAccuracy"
+                    "CLAccuracyAuthorization.fullAccuracy"
                 case .reducedAccuracy:
-                    return "CLAccuracyAuthorization.reducedAccuracy"
+                    "CLAccuracyAuthorization.reducedAccuracy"
                 @unknown default:
-                    return "CLAccuracyAuthorization.(@unknown default, rawValue: \(self.rawValue))"
+                    "CLAccuracyAuthorization.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -79,17 +79,17 @@
         public var customDumpDescription: String {
             switch self {
                 case .airborne:
-                    return "CLActivityType.airborne"
+                    "CLActivityType.airborne"
                 case .automotiveNavigation:
-                    return "CLActivityType.automotiveNavigation"
+                    "CLActivityType.automotiveNavigation"
                 case .other:
-                    return "CLActivityType.other"
+                    "CLActivityType.other"
                 case .fitness:
-                    return "CLActivityType.fitness"
+                    "CLActivityType.fitness"
                 case .otherNavigation:
-                    return "CLActivityType.otherNavigation"
+                    "CLActivityType.otherNavigation"
                 @unknown default:
-                    return "CLActivityType.(@unknown default, rawValue: \(self.rawValue))"
+                    "CLActivityType.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -100,17 +100,17 @@
         public var customDumpDescription: String {
             switch self {
                 case .authorizedAlways:
-                    return "CLAuthorizationStatus.authorizedAlways"
+                    "CLAuthorizationStatus.authorizedAlways"
                 case .authorizedWhenInUse:
-                    return "CLAuthorizationStatus.authorizedWhenInUse"
+                    "CLAuthorizationStatus.authorizedWhenInUse"
                 case .denied:
-                    return "CLAuthorizationStatus.denied"
+                    "CLAuthorizationStatus.denied"
                 case .notDetermined:
-                    return "CLAuthorizationStatus.notDetermined"
+                    "CLAuthorizationStatus.notDetermined"
                 case .restricted:
-                    return "CLAuthorizationStatus.restricted"
+                    "CLAuthorizationStatus.restricted"
                 @unknown default:
-                    return "CLAuthorizationStatus.(@unknown default, rawValue: \(self.rawValue))"
+                    "CLAuthorizationStatus.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -121,21 +121,21 @@
         public var customDumpDescription: String {
             switch self {
                 case .faceUp:
-                    return "CLDeviceOrientation.faceUp"
+                    "CLDeviceOrientation.faceUp"
                 case .faceDown:
-                    return "CLDeviceOrientation.faceDown"
+                    "CLDeviceOrientation.faceDown"
                 case .landscapeLeft:
-                    return "CLDeviceOrientation.landscapeLeft"
+                    "CLDeviceOrientation.landscapeLeft"
                 case .landscapeRight:
-                    return "CLDeviceOrientation.landscapeRight"
+                    "CLDeviceOrientation.landscapeRight"
                 case .portrait:
-                    return "CLDeviceOrientation.portrait"
+                    "CLDeviceOrientation.portrait"
                 case .portraitUpsideDown:
-                    return "CLDeviceOrientation.portraitUpsideDown"
+                    "CLDeviceOrientation.portraitUpsideDown"
                 case .unknown:
-                    return "CLDeviceOrientation.unknown"
+                    "CLDeviceOrientation.unknown"
                 @unknown default:
-                    return "CLDeviceOrientation.(@unknown default, rawValue: \(self.rawValue))"
+                    "CLDeviceOrientation.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -149,15 +149,15 @@
         public var customDumpDescription: String {
             switch self {
                 case .far:
-                    return "CLProximity.far"
+                    "CLProximity.far"
                 case .immediate:
-                    return "CLProximity.immediate"
+                    "CLProximity.immediate"
                 case .near:
-                    return "CLProximity.near"
+                    "CLProximity.near"
                 case .unknown:
-                    return "CLProximity.unknown"
+                    "CLProximity.unknown"
                 @unknown default:
-                    return "CLProximity.(@unknown default, rawValue: \(self.rawValue))"
+                    "CLProximity.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }

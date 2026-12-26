@@ -331,10 +331,8 @@
               let oldData = oldContext.data else {
             return "Reference image's data could not be loaded."
         }
-        if let newContext = context(for: newCgImage), let newData = newContext.data {
-            if memcmp(oldData, newData, byteCount) == 0 {
-                return nil
-            }
+        if let newContext = context(for: newCgImage), let newData = newContext.data, memcmp(oldData, newData, byteCount) == 0 {
+            return nil
         }
         guard let pngData = newPNGData(),
               let newerCgImage = UIImage(data: pngData)?.cgImage,
@@ -436,11 +434,8 @@
               let pngData = newPNGData,
               let newCgImage = UIImage(data: pngData)?.cgImage,
               oldCgImage.width == newCgImage.width,
-              oldCgImage.height == newCgImage.height else {
-            return nil
-        }
-
-        guard let outputColorSpace = CGColorSpace(name: CGColorSpace.linearGray),
+              oldCgImage.height == newCgImage.height,
+              let outputColorSpace = CGColorSpace(name: CGColorSpace.linearGray),
               let outputFormat = vImage_CGImageFormat(
                   bitsPerComponent: imageContextBitsPerComponent,
                   bitsPerPixel: imageContextBitsPerComponent,
@@ -672,9 +667,9 @@
                 colorSpace: nil
             )
             guard var buffer32 = try? vImage_Buffer(
-                width: Int(buffer16.width), height: Int(buffer16.height), bitsPerPixel: 32
-            ),
-                vImageConvert_Planar16FtoPlanarF(&buffer16, &buffer32, 0) == kvImageNoError else {
+                      width: Int(buffer16.width), height: Int(buffer16.height), bitsPerPixel: 32
+                  ),
+                  vImageConvert_Planar16FtoPlanarF(&buffer16, &buffer32, 0) == kvImageNoError else {
                 return nil
             }
             return buffer32

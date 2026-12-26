@@ -10,14 +10,13 @@
         public var customDumpDescription: String {
             switch self {
                 case .default:
-                    return "UNNotificationContentExtensionMediaPlayPauseButtonType.default"
+                    "UNNotificationContentExtensionMediaPlayPauseButtonType.default"
                 case .none:
-                    return "UNNotificationContentExtensionMediaPlayPauseButtonType.none"
+                    "UNNotificationContentExtensionMediaPlayPauseButtonType.none"
                 case .overlay:
-                    return "UNNotificationContentExtensionMediaPlayPauseButtonType.overlay"
+                    "UNNotificationContentExtensionMediaPlayPauseButtonType.overlay"
                 @unknown default:
-                    return
-                        "UNNotificationContentExtensionMediaPlayPauseButtonType.(@unknown default, rawValue: \(self.rawValue))"
+                    "UNNotificationContentExtensionMediaPlayPauseButtonType.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -30,14 +29,13 @@
         public var customDumpDescription: String {
             switch self {
                 case .dismiss:
-                    return "UNNotificationContentExtensionResponseOption.dismiss"
+                    "UNNotificationContentExtensionResponseOption.dismiss"
                 case .dismissAndForwardAction:
-                    return "UNNotificationContentExtensionResponseOption.dismissAndForwardAction"
+                    "UNNotificationContentExtensionResponseOption.dismissAndForwardAction"
                 case .doNotDismiss:
-                    return "UNNotificationContentExtensionResponseOption.doNotDismiss"
+                    "UNNotificationContentExtensionResponseOption.doNotDismiss"
                 @unknown default:
-                    return
-                        "UNNotificationContentExtensionResponseOption.(@unknown default, rawValue: \(self.rawValue))"
+                    "UNNotificationContentExtensionResponseOption.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }

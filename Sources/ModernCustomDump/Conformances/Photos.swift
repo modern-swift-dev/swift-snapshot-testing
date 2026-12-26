@@ -7,11 +7,11 @@
         public var customDumpDescription: String {
             switch self {
                 case .addOnly:
-                    return "PHAccessLevel.addOnly"
+                    "PHAccessLevel.addOnly"
                 case .readWrite:
-                    return "PHAccessLevel.readWrite"
+                    "PHAccessLevel.readWrite"
                 @unknown default:
-                    return "PHAccessLevel.(@unknown default, rawValue: \(self.rawValue))"
+                    "PHAccessLevel.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -22,17 +22,17 @@
         public var customDumpDescription: String {
             switch self {
                 case .authorized:
-                    return "PHAuthorizationStatus.authorized"
+                    "PHAuthorizationStatus.authorized"
                 case .denied:
-                    return "PHAuthorizationStatus.denied"
+                    "PHAuthorizationStatus.denied"
                 case .notDetermined:
-                    return "PHAuthorizationStatus.notDetermined"
+                    "PHAuthorizationStatus.notDetermined"
                 case .restricted:
-                    return "PHAuthorizationStatus.restricted"
+                    "PHAuthorizationStatus.restricted"
                 case .limited:
-                    return "PHAuthorizationStatus.limited"
+                    "PHAuthorizationStatus.limited"
                 @unknown default:
-                    return "PHAuthorizationStatus.(@unknown default, rawValue: \(self.rawValue))"
+                    "PHAuthorizationStatus.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }

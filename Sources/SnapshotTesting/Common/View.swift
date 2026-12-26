@@ -998,11 +998,7 @@
         @MainActor extension UIApplication {
             static var sharedIfAvailable: UIApplication? {
                 let sharedSelector = NSSelectorFromString("sharedApplication")
-                guard UIApplication.responds(to: sharedSelector) else {
-                    return nil
-                }
-
-                guard let shared = UIApplication.perform(sharedSelector) else {
+                guard UIApplication.responds(to: sharedSelector), let shared = UIApplication.perform(sharedSelector) else {
                     return nil
                 }
                 guard let application = shared.takeUnretainedValue() as? UIApplication else {
@@ -1521,9 +1517,10 @@
     #endif
 #endif
 
+@MainActor
 extension Array {
     /// Runs every operation, and completes with all values or with the first failure.
-    @MainActor func sequence<A>() -> Async<[A]> where Element == Async<A> {
+    func sequence<A>() -> Async<[A]> where Element == Async<A> {
         guard !self.isEmpty else {
             return Async(value: [])
         }

@@ -1,6 +1,5 @@
-import XCTest
-
 @_spi(Internals) @testable import SnapshotTesting
+import XCTest
 
 // SwiftPM's Linux XCTest discovery requires async wrappers for @MainActor test methods.
 // swiftformat:disable redundantAsync

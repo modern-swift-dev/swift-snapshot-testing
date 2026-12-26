@@ -7,15 +7,15 @@
         public var customDumpDescription: String {
             switch self {
                 case .authorized:
-                    return "CMAuthorizationStatus.authorized"
+                    "CMAuthorizationStatus.authorized"
                 case .denied:
-                    return "CMAuthorizationStatus.denied"
+                    "CMAuthorizationStatus.denied"
                 case .notDetermined:
-                    return "CMAuthorizationStatus.notDetermined"
+                    "CMAuthorizationStatus.notDetermined"
                 case .restricted:
-                    return "CMAuthorizationStatus.restricted"
+                    "CMAuthorizationStatus.restricted"
                 @unknown default:
-                    return "CMAuthorizationStatus.(@unknown default, rawValue: \(self.rawValue))"
+                    "CMAuthorizationStatus.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -26,13 +26,13 @@
         public var customDumpDescription: String {
             switch self {
                 case .default:
-                    return "CMDeviceMotion.SensorLocation.default"
+                    "CMDeviceMotion.SensorLocation.default"
                 case .headphoneLeft:
-                    return "CMDeviceMotion.SensorLocation.headphoneLeft"
+                    "CMDeviceMotion.SensorLocation.headphoneLeft"
                 case .headphoneRight:
-                    return "CMDeviceMotion.SensorLocation.headphoneRight"
+                    "CMDeviceMotion.SensorLocation.headphoneRight"
                 @unknown default:
-                    return "CMDeviceMotion.SensorLocation.(@unknown default, rawValue: \(self.rawValue))"
+                    "CMDeviceMotion.SensorLocation.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -46,16 +46,15 @@
         public var customDumpDescription: String {
             switch self {
                 case .confirmed:
-                    return "CMFallDetectionEvent.UserResolution.confirmed"
+                    "CMFallDetectionEvent.UserResolution.confirmed"
                 case .dismissed:
-                    return "CMFallDetectionEvent.UserResolution.dismissed"
+                    "CMFallDetectionEvent.UserResolution.dismissed"
                 case .rejected:
-                    return "CMFallDetectionEvent.UserResolution.rejected"
+                    "CMFallDetectionEvent.UserResolution.rejected"
                 case .unresponsive:
-                    return "CMFallDetectionEvent.UserResolution.unresponsive"
+                    "CMFallDetectionEvent.UserResolution.unresponsive"
                 @unknown default:
-                    return
-                        "CMFallDetectionEvent.UserResolution.(@unknown default, rawValue: \(self.rawValue))"
+                    "CMFallDetectionEvent.UserResolution.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -66,13 +65,13 @@
         public var customDumpDescription: String {
             switch self {
                 case .high:
-                    return "CMMotionActivityConfidence.high"
+                    "CMMotionActivityConfidence.high"
                 case .low:
-                    return "CMMotionActivityConfidence.low"
+                    "CMMotionActivityConfidence.low"
                 case .medium:
-                    return "CMMotionActivityConfidence.medium"
+                    "CMMotionActivityConfidence.medium"
                 @unknown default:
-                    return "CMMotionActivityConfidence.(@unknown default, rawValue: \(self.rawValue))"
+                    "CMMotionActivityConfidence.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }
@@ -83,11 +82,11 @@
         public var customDumpDescription: String {
             switch self {
                 case .pause:
-                    return "CMPedometerEventType.pause"
+                    "CMPedometerEventType.pause"
                 case .resume:
-                    return "CMPedometerEventType.resume"
+                    "CMPedometerEventType.resume"
                 @unknown default:
-                    return "CMPedometerEventType.(@unknown default, rawValue: \(self.rawValue))"
+                    "CMPedometerEventType.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }

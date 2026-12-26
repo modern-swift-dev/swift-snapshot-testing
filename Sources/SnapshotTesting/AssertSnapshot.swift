@@ -48,8 +48,7 @@ public func resetAccessedSnapshotPaths() {
 @available(
     *,
     deprecated,
-    message:
-    "Use 'withSnapshotTesting' to customize the diff tool. See the documentation for more information."
+    message: "Use 'withSnapshotTesting' to customize the diff tool. See the documentation for more information."
 ) public var diffTool: SnapshotTestingConfiguration.DiffTool {
     get {
         _diffTool
@@ -84,8 +83,7 @@ public func resetAccessedSnapshotPaths() {
 @available(
     *,
     deprecated,
-    message:
-    "Use 'withSnapshotTesting' to customize the record mode. See the documentation for more information."
+    message: "Use 'withSnapshotTesting' to customize the record mode. See the documentation for more information."
 ) public var isRecording: Bool {
     get { SnapshotTestingConfiguration.current?.record ?? _record == .all }
     set { _record = newValue ? .all : .missing }
@@ -991,12 +989,12 @@ private func failureMessage(for error: any Error) -> String {
 private var counter: File.Counter {
     #if canImport(Testing)
         if Test.current != nil {
-            return File.counter
+            File.counter
         } else {
-            return _counter
+            _counter
         }
     #else
-        return _counter
+        _counter
     #endif
 }
 
