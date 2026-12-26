@@ -36,7 +36,7 @@
                 }
             }
 
-            @Test func asyncSnapshot() async {
+            @Test func `async snapshot`() async {
                 // NB: This strategy completes on the main queue, which a synchronous assertion blocks.
                 let mainQueueLines = Snapshotting<String, String>(
                     pathExtension: "txt",
@@ -57,7 +57,7 @@
                 }
             }
 
-            @Test func waitInSynchronousTest() {
+            @Test func `wait in synchronous test`() {
                 let strategy = Snapshotting<Void, String>.wait(
                     for: 0.1,
                     on: Snapshotting(pathExtension: "txt", diffing: .lines) { _ in "Hello" }
@@ -71,7 +71,7 @@
                 #expect(Date().timeIntervalSince(start) < 1)
             }
 
-            @Test func waitInAsyncAssertionLetsMainActorWorkRun() async {
+            @Test func `wait in async assertion lets main actor work run`() async {
                 var value = "Loading"
                 let strategy = Snapshotting<Void, String>.wait(
                     for: 0.3,
@@ -88,7 +88,7 @@
                 #expect(snapshot == "Loaded")
             }
 
-            @Test func asyncSnapshots() async throws {
+            @Test func `async snapshots`() async throws {
                 let directory = FileManager.default.temporaryDirectory
                     .appendingPathComponent(UUID().uuidString, isDirectory: true)
                 defer { try? FileManager.default.removeItem(at: directory) }
@@ -112,7 +112,7 @@
                 #expect(contents == ["Hello", "HELLO", "Hello", "HELLO"])
             }
 
-            @Test func asyncSnapshotTimeout() async {
+            @Test func `async snapshot timeout`() async {
                 let neverCompletes = Snapshotting<String, String>(
                     pathExtension: "txt",
                     diffing: .lines,
@@ -126,7 +126,7 @@
                 #expect(failure?.hasPrefix("Exceeded timeout of 0.1 seconds waiting for snapshot.") == true)
             }
 
-            @Test func asyncSnapshotsAreTakenOneAtATime() async {
+            @Test func `async snapshots are taken one at a time`() async {
                 var active = 0
                 var maximumActive = 0
                 let strategy = Snapshotting<Int, String>(
@@ -164,7 +164,7 @@
                     .enabled {
                         !ProcessInfo.processInfo.environment.keys.contains("GITHUB_WORKFLOW")
                     }
-                ) func uIImage() {
+                ) func `UIImage snapshot`() {
                     let redPixel = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { context in
                         UIColor.red.setFill()
                         context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
@@ -185,7 +185,7 @@
             #endif
 
             #if os(watchOS)
-                @Test func watchOSImageStrategies() async throws {
+                @Test func `watchOS image strategies`() async throws {
                     let red = try watchImage(red: 1, blue: 0)
                     let blue = try watchImage(red: 0, blue: 1)
 
@@ -236,7 +236,7 @@
                     .enabled {
                         !ProcessInfo.processInfo.environment.keys.contains("GITHUB_WORKFLOW")
                     }
-                ) func nSImage() {
+                ) func `NSImage snapshot`() {
                     let redPixel = NSImage(size: NSSize(width: 1, height: 1), flipped: false) { rect in
                         NSColor.red.setFill()
                         rect.fill()

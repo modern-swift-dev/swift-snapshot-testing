@@ -14,7 +14,7 @@ import Testing
             }
         }
 
-        @Test func nonExhaustive() {
+        @Test func `non exhaustive`() {
             var user = User(id: 42, name: "Blob")
             user.id += 1
             user.name += " Jr"

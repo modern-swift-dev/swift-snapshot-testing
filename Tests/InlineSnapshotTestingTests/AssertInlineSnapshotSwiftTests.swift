@@ -7,7 +7,7 @@
 
     extension BaseSuite {
         @MainActor struct AssertInlineSnapshotTests {
-            @Test func inlineSnapshot() {
+            @Test func `inline snapshot`() {
                 assertInlineSnapshot(of: ["Hello", "World"], as: .customDump) {
                     """
                     [
@@ -18,7 +18,7 @@
                 }
             }
 
-            @Test(.snapshots(record: .missing)) func inlineSnapshotFailure() {
+            @Test(.snapshots(record: .missing)) func `inline snapshot failure`() {
                 withKnownIssue {
                     assertInlineSnapshot(of: ["Hello", "World"], as: .customDump) {
                         """
@@ -43,7 +43,7 @@
                 }
             }
 
-            @Test func asyncInlineSnapshot() async {
+            @Test func `async inline snapshot`() async {
                 var value = "Loading"
                 Task { @MainActor in value = "Loaded" }
 
@@ -57,7 +57,7 @@
                 }
             }
 
-            @Test(.snapshots(record: .never)) func asyncInlineSnapshotTimeout() async {
+            @Test(.snapshots(record: .never)) func `async inline snapshot timeout`() async {
                 let neverCompletes = Snapshotting<Void, String>(
                     pathExtension: "txt",
                     diffing: .lines,
@@ -72,7 +72,7 @@
                 }
             }
 
-            @Test func inlineSnapshot_NamedTrailingClosure() {
+            @Test func `inline snapshot named trailing closure`() {
                 assertInlineSnapshot(
                     of: ["Hello", "World"], as: .customDump,
                     matches: {
@@ -86,7 +86,7 @@
                 )
             }
 
-            @Test func inlineSnapshot_Escaping() {
+            @Test func `inline snapshot escaping`() {
                 assertInlineSnapshot(of: "Hello\"\"\"#, world", as: .lines) {
                     ##"""
                     Hello"""#, world
@@ -94,7 +94,7 @@
                 }
             }
 
-            @Test func customInlineSnapshot() {
+            @Test func `custom inline snapshot`() {
                 assertCustomInlineSnapshot {
                     "Hello"
                 } is: {
@@ -104,7 +104,7 @@
                 }
             }
 
-            @Test func customInlineSnapshot_Multiline() {
+            @Test func `custom inline snapshot multiline`() {
                 assertCustomInlineSnapshot {
                     """
                     "Hello"
@@ -120,7 +120,7 @@
                 }
             }
 
-            @Test func customInlineSnapshot_SingleTrailingClosure() {
+            @Test func `custom inline snapshot single trailing closure`() {
                 assertCustomInlineSnapshot(of: "Hello") {
                     """
                     "Hello"
@@ -128,7 +128,7 @@
                 }
             }
 
-            @Test func customInlineSnapshot_MultilineSingleTrailingClosure() {
+            @Test func `custom inline snapshot multiline single trailing closure`() {
                 assertCustomInlineSnapshot(
                     of: "Hello"
                 ) {
@@ -138,7 +138,7 @@
                 }
             }
 
-            @Test func customInlineSnapshot_NoTrailingClosure() {
+            @Test func `custom inline snapshot no trailing closure`() {
                 assertCustomInlineSnapshot(
                     of: { "Hello" },
                     is: {
@@ -149,7 +149,7 @@
                 )
             }
 
-            @Test func argumentlessInlineSnapshot() {
+            @Test func `argumentless inline snapshot`() {
                 func assertArgumentlessInlineSnapshot(
                     expected: (() -> String)? = nil,
                     fileID: StaticString = #fileID,
@@ -183,7 +183,7 @@
                 }
             }
 
-            @Test func multipleInlineSnapshots() {
+            @Test func `multiple inline snapshots`() {
                 func assertResponse(
                     of url: () -> String,
                     head: (() -> String)? = nil,
@@ -271,7 +271,7 @@
                 }
             }
 
-            @Test func asyncThrowing() async throws {
+            @Test func `async throwing`() async throws {
                 func assertAsyncThrowingInlineSnapshot(
                     of value: () -> String,
                     is expected: (() -> String)? = nil,
@@ -308,7 +308,7 @@
                 }
             }
 
-            @Test func nestedInClosureFunction() {
+            @Test func `nested in closure function`() {
                 func withDependencies(operation: () -> Void) {
                     operation()
                 }
@@ -322,7 +322,7 @@
                 }
             }
 
-            @Test func carriageReturnInlineSnapshot() {
+            @Test func `carriage return inline snapshot`() {
                 assertInlineSnapshot(of: "This is a line\r\nAnd this is a line\r\n", as: .lines) {
                     """
                     This is a line\r
@@ -332,7 +332,7 @@
                 }
             }
 
-            @Test func carriageReturnRawInlineSnapshot() {
+            @Test func `carriage return raw inline snapshot`() {
                 assertInlineSnapshot(of: "\"\"\"#This is a line\r\nAnd this is a line\r\n", as: .lines) {
                     ##"""
                     """#This is a line\##r

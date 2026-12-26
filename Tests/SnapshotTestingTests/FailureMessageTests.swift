@@ -5,7 +5,7 @@
 
     extension BaseSuite {
         @MainActor struct FailureMessageTests {
-            @Test func thrownErrorIsDescribed() async {
+            @Test func `thrown error is described`() async {
                 let expected = #"Threw error: ServerError(reason: "status 500")"#
 
                 #expect(verifySnapshot(of: try fail(ServerError(reason: "status 500")), as: .lines) == expected)
@@ -14,7 +14,7 @@
                 )
             }
 
-            @Test func thrownLocalizedErrorUsesItsDescription() {
+            @Test func `thrown localized error uses its description`() {
                 #expect(verifySnapshot(of: try fail(OfflineError()), as: .lines) == "The server is offline.")
             }
 

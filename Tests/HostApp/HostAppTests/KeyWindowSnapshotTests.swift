@@ -5,21 +5,21 @@ import UIKit
 import XCTest
 
 @MainActor @Suite(.serialized) struct KeyWindowSnapshotTests {
-    @Test func navigationStackInheritsSafeArea() throws {
+    @Test func `navigation stack inherits safe area`() throws {
         let (_, geometry) = try capture(NavigationScreen(), config: .iPhoneSe)
 
         #expect(geometry.navigationSafeArea == geometry.hostingSafeArea)
         #expect(geometry.navigationBarMinY == geometry.hostingSafeArea.top)
     }
 
-    @Test func keyWindowUsesConfiguredSafeArea() throws {
+    @Test func `key window uses configured safe area`() throws {
         let (_, geometry) = try capture(NavigationScreen(), config: .iPhoneSe)
 
         #expect(geometry.windowSize == CGSize(width: 320, height: 568))
         #expect(geometry.hostingSafeArea == ViewImageConfig.iPhoneSe.safeArea)
     }
 
-    @Test func repeatedNavigationStackSnapshotsMatch() throws {
+    @Test func `repeated navigation stack snapshots match`() throws {
         let (firstImage, firstGeometry) = try capture(NavigationScreen(), config: .iPhoneSe)
         for _ in 1 ... 4 {
             let (image, geometry) = try capture(NavigationScreen(), config: .iPhoneSe)
@@ -28,7 +28,7 @@ import XCTest
         }
     }
 
-    @Test func keyWindowFrameIsRestored() throws {
+    @Test func `key window frame is restored`() throws {
         let window = try #require(keyWindow())
 
         _ = try capture(NavigationScreen(), config: .iPhoneSe)
@@ -36,7 +36,7 @@ import XCTest
         #expect(window.frame == window.screen.bounds)
     }
 
-    @Test func settlingDelayCompletesInSynchronousTest() {
+    @Test func `settling delay completes in synchronous test`() {
         let strategy = Snapshotting<NavigationScreen, UIImage>.image(
             drawHierarchyInKeyWindow: true,
             layout: .device(config: .iPhoneSe),
@@ -48,7 +48,7 @@ import XCTest
         #expect(XCTWaiter.wait(for: [tookSnapshot], timeout: 2) == .completed)
     }
 
-    @Test func asyncAssertionRunsMainQueueWorkBeforeCapture() async {
+    @Test func `async assertion runs main queue work before capture`() async {
         let state = MainQueueState()
         let strategy = Snapshotting<MainQueueScreen, UIImage>.image(
             drawHierarchyInKeyWindow: true,
@@ -70,7 +70,7 @@ import XCTest
         #expect(state.didRunBeforeCapture)
     }
 
-    @Test func keyWindowIsRestoredAfterOverlappingSnapshots() async throws {
+    @Test func `key window is restored after overlapping snapshots`() async throws {
         let window = try #require(keyWindow())
         let rootViewController = window.rootViewController
 
@@ -82,7 +82,7 @@ import XCTest
         #expect(window.frame == window.screen.bounds)
     }
 
-    @Test func keyWindowIsRestoredWhenAsyncSnapshotEndsDuringSynchronousOne() async throws {
+    @Test func `key window is restored when async snapshot ends during synchronous one`() async throws {
         let window = try #require(keyWindow())
         let rootViewController = window.rootViewController
 
@@ -105,7 +105,7 @@ import XCTest
         #expect(window.frame == window.screen.bounds)
     }
 
-    @Test func keyWindowIsRestoredAfterTimeout() async throws {
+    @Test func `key window is restored after timeout`() async throws {
         let window = try #require(keyWindow())
         let rootViewController = window.rootViewController
 

@@ -18,7 +18,7 @@
     extension BaseSuite {
         /// Mistakes that must fail one test instead of stopping the whole test process.
         @MainActor struct SnapshotErrorTests {
-            @Test func unencodableValues() {
+            @Test func `unencodable values`() {
                 #expect(failure(of: Double.infinity, as: .json)?.hasPrefix("Failed to encode JSON:") == true)
                 #expect(failure(of: "fragment", as: .plist)?.hasPrefix("Failed to encode property list:") == true)
                 #expect(
@@ -27,14 +27,14 @@
                 )
             }
 
-            @Test func requestWithoutURL() throws {
+            @Test func `request without URL`() throws {
                 var request = URLRequest(url: try #require(URL(string: "https://example.com")))
                 request.url = nil
 
                 #expect(failure(of: request, as: .curl) == "URLRequest must have a valid URL.")
             }
 
-            @Test func failuresPassThroughTransformations() async {
+            @Test func `failures pass through transformations`() async {
                 let failing = Snapshotting<String, String>.lines.throwingPullback { (_: Int) -> String in
                     throw SnapshotError("Failed.")
                 }
@@ -46,17 +46,17 @@
             }
 
             #if os(macOS)
-                @Test func emptyView() {
+                @Test func `empty view`() {
                     #expect(failure(of: NSView(), as: .image)?.hasPrefix("View not renderable to image at size") == true)
                 }
 
-                @Test func viewWithoutScene() {
+                @Test func `view without scene`() {
                     let view = SKView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
 
                     #expect(failure(of: view, as: .image)?.hasPrefix("Could not render an SKView.") == true)
                 }
             #elseif os(iOS) || os(tvOS)
-                @Test func keyWindowWithoutHostApplication() {
+                @Test func `key window without host application`() {
                     let animationsEnabled = UIView.areAnimationsEnabled
                     let view = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
 

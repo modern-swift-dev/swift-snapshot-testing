@@ -5,7 +5,7 @@ import UIKit
 
 // NB: Extend the serialized suite so these tests never share the key window with other tests.
 extension KeyWindowSnapshotTests {
-    @Test func disabledAnimationsCaptureFinalSwiftUIState() async {
+    @Test func `disabled animations capture final SwiftUI state`() async {
         let final = await capture(Color.red)
         #expect(redness(of: final) > 150)
 
@@ -15,7 +15,7 @@ extension KeyWindowSnapshotTests {
         }
     }
 
-    @Test func enabledAnimationsCaptureInFlightSwiftUIState() async {
+    @Test func `enabled animations capture in flight SwiftUI state`() async {
         let final = await capture(Color.red)
         #expect(redness(of: final) > 150)
 
@@ -27,13 +27,13 @@ extension KeyWindowSnapshotTests {
         }
     }
 
-    @Test func disabledAnimationsCaptureFinalUIKitState() async {
+    @Test func `disabled animations capture final UIKit state`() async {
         let image = await capture(FadeInViewController(), settlingDelay: 0.5)
 
         #expect(redness(of: image) == 255)
     }
 
-    @Test func frozenAnimationsCaptureUIKitStateAtTime() async {
+    @Test func `frozen animations capture UIKit state at time`() async {
         let image = await withSnapshotTesting(animations: .frozen(at: 1)) {
             await capture(FadeInViewController(), settlingDelay: 0.5)
         }
@@ -41,7 +41,7 @@ extension KeyWindowSnapshotTests {
         #expect(abs(redness(of: image) - 128) <= 1)
     }
 
-    @Test func settlingUntilStableCapturesFinalSwiftUIState() async {
+    @Test func `settling until stable captures final SwiftUI state`() async {
         let final = await capture(Color.red)
         #expect(redness(of: final) > 150)
 

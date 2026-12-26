@@ -5,7 +5,7 @@
 
     extension BaseSuite {
         struct SnapshotsTraitTests {
-            @MainActor @Test(arguments: ["first", "second"]) func parameterizedSnapshotNames(argument: String) throws {
+            @MainActor @Test(arguments: ["first", "second"]) func `parameterized snapshot names`(argument: String) throws {
                 let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                 defer { try? FileManager.default.removeItem(at: directory) }
                 let options = SnapshotAssertionOptions(record: .missing, snapshotDirectory: directory.path)
@@ -18,7 +18,7 @@
                 #expect(try !#require(named).contains(hint))
             }
 
-            @Test(.snapshots(snapshotNaming: .testName)) func testSnapshotNaming() {
+            @Test(.snapshots(snapshotNaming: .testName)) func `snapshot naming`() {
                 #expect(SnapshotTestingConfiguration.current?.snapshotNaming == .testName)
             }
 
@@ -26,7 +26,7 @@
                 .snapshots(
                     referenceStorage: .directory("__Snapshots__", relativeTo: .testTarget)
                 )
-            ) func referenceStorage() {
+            ) func `reference storage`() {
                 #expect(
                     SnapshotTestingConfiguration.current?.referenceStorage
                         == .directory("__Snapshots__", relativeTo: .testTarget)
@@ -39,13 +39,13 @@
                     timeZone: TimeZone(secondsFromGMT: 3600),
                     calendar: Calendar(identifier: .hebrew)
                 )
-            ) func snapshotEnvironment() {
+            ) func `snapshot environment`() {
                 #expect(SnapshotTestingConfiguration.current?.locale?.identifier == "fr_CA")
                 #expect(SnapshotTestingConfiguration.current?.timeZone?.secondsFromGMT() == 3600)
                 #expect(SnapshotTestingConfiguration.current?.calendar?.identifier == .hebrew)
             }
 
-            @Test(.snapshots(diffTool: "ksdiff")) func testDiffTool() {
+            @Test(.snapshots(diffTool: "ksdiff")) func `diff tool`() {
                 #expect(
                     _diffTool(currentFilePath: "old.png", failedFilePath: "new.png")
                         == "ksdiff old.png new.png"
@@ -53,7 +53,7 @@
             }
 
             @Suite(.snapshots(diffTool: "ksdiff")) struct OverrideDiffTool {
-                @Test(.snapshots(diffTool: "difftool")) func diffToolOverride() {
+                @Test(.snapshots(diffTool: "difftool")) func `diff tool override`() {
                     #expect(
                         _diffTool(currentFilePath: "old.png", failedFilePath: "new.png")
                             == "difftool old.png new.png"
