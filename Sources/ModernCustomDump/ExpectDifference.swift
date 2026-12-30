@@ -42,6 +42,16 @@ import IssueReporting
 /// }
 /// ```
 ///
+/// ## Classes
+///
+/// The value must be a copy that `changes` can modify, so this function does not support classes: a
+/// copy of a reference is the same object. It reports an issue for an object, without running
+/// `operation` or `changes`. Compare a struct with the values of the object instead.
+///
+/// It can't detect an object inside a struct, an enum, or a collection. A property of such an object
+/// that you modify in `changes` also changes in the value under test, so the expectation passes
+/// although it is wrong. Assign a new object in `changes` instead.
+///
 /// - Parameters:
 ///   - expression: An expression that is evaluated before and after `operation`, and then compared.
 ///   - message: An optional description of a failure.
@@ -71,6 +81,17 @@ public func expectDifference<T: Equatable>(
 ) {
     do {
         let original = try expression()
+        guard !isObject(original) else {
+            reportObjectIssue(
+                original,
+                message: message(),
+                fileID: fileID,
+                filePath: filePath,
+                line: line,
+                column: column
+            )
+            return
+        }
         try operation?()
         var expected = original
         try updateExpectingResult(&expected)
@@ -107,6 +128,17 @@ public nonisolated(nonsending) func expectDifference<T: Equatable>(
 ) async {
     do {
         let original = try expression()
+        guard !isObject(original) else {
+            reportObjectIssue(
+                original,
+                message: message(),
+                fileID: fileID,
+                filePath: filePath,
+                line: line,
+                column: column
+            )
+            return
+        }
         try await operation()
         var expected = original
         try updateExpectingResult(&expected)
@@ -125,6 +157,37 @@ public nonisolated(nonsending) func expectDifference<T: Equatable>(
     } catch {
         reportIssue(error, fileID: fileID, filePath: filePath, line: line, column: column)
     }
+}
+
+/// Whether the value is a class instance, also inside an optional.
+private func isObject(_ value: Any) -> Bool {
+    let mirror = Mirror(reflecting: value)
+    if mirror.displayStyle == .optional, let wrapped = mirror.children.first?.value {
+        return isObject(wrapped)
+    }
+    return type(of: value) is AnyClass
+}
+
+private func reportObjectIssue(
+    _ object: Any,
+    message: String?,
+    fileID: StaticString,
+    filePath: StaticString,
+    line: UInt,
+    column: UInt
+) {
+    reportIssue(
+        """
+        \(message?.appending(" - ") ?? "")\
+        expectDifference does not support classes, but \(typeName(type(of: object))) is a class. The \
+        expected changes would modify the object under test instead of a copy, so the check would \
+        prove nothing. Compare a struct with the values of the object instead.
+        """,
+        fileID: fileID,
+        filePath: filePath,
+        line: line,
+        column: column
+    )
 }
 
 private func expectDifferenceHelp<T: Equatable>(
