@@ -8,7 +8,7 @@ Swift comes with a wonderful tool for dumping the contents of any value to a str
 `dump`. It prints all the fields and sub-fields of a value into a tree-like description:
 
 ```swift
-struct User {
+struct User: Equatable {
   var favoriteNumbers: [Int]
   var id: Int
   var name: String
@@ -23,7 +23,7 @@ let user = User(
 dump(user)
 ```
 ```text
-▿ User
+▿ MyApp.User
   ▿ favoriteNumbers: 2 elements
     - 42
     - 1729
@@ -72,8 +72,8 @@ dump([1: Result<User, Error>.success(user)])
 ▿ 1 key/value pair
   ▿ (2 elements)
     - key: 1
-    ▿ value: Swift.Result<User, Swift.Error>.success
-      ▿ success: User
+    ▿ value: Swift.Result<MyApp.User, Swift.Error>.success
+      ▿ success: MyApp.User
         ▿ favoriteNumbers: 2 elements
           - 42
           - 1729
@@ -149,7 +149,7 @@ customDump([1: Result<User, Error>.success(user)])
 ```
 ```text
 [
-  1: Result.success(
+  1: .success(
     User(
       favoriteNumbers: [
         [0]: 42,
@@ -174,15 +174,15 @@ other.favoriteNumbers[1] = 91
 print(diff(user, other)!)
 ```
 ```diff
-  User(
-    favoriteNumbers: [
-      [0]: 42,
+  User(
+    favoriteNumbers: [
+      [0]: 42,
 -     [1]: 1729
 +     [1]: 91
-    ],
-    id: 2,
-    name: "Blob"
-  )
+    ],
+    id: 2,
+    name: "Blob"
+  )
 ```
 
 Further, extra work is done to minimize the size of the diff when parts of the structure haven't
@@ -209,9 +209,9 @@ other.append(
 print(diff(users, other)!)
 ```
 ```diff
-  [
-    … (4 unchanged),
-+   [4]: User(
+  [
+    … (5 unchanged),
++   [5]: User(
 +     favoriteNumbers: [
 +       [0]: 42,
 +       [1]: 1729
@@ -219,7 +219,7 @@ print(diff(users, other)!)
 +     id: 100,
 +     name: "Blob Sr."
 +   )
-  ]
+  ]
 ```
 
 For a real world use case we modified Apple's
@@ -227,22 +227,22 @@ For a real world use case we modified Apple's
 application to print the before and after state when favoriting a landmark:
 
 ```diff
-  [
-    [0]: Landmark(
-      id: 1001,
-      name: "Turtle Rock",
-      park: "Joshua Tree National Park",
-      state: "California",
-      description: "This very large formation lies south of the large Real Hidden Valley parking lot and immediately adjacent to (south of) the picnic areas.",
+  [
+    [0]: Landmark(
+      id: 1001,
+      name: "Turtle Rock",
+      park: "Joshua Tree National Park",
+      state: "California",
+      description: "This very large formation lies south of the large Real Hidden Valley parking lot and immediately adjacent to (south of) the picnic areas.",
 -     isFavorite: true,
 +     isFavorite: false,
-      isFeatured: true,
-      category: Category.rivers,
-      imageName: "turtlerock",
-      coordinates: Coordinates(…)
-    ),
-    … (11 unchanged)
-  ]
+      isFeatured: true,
+      category: .rivers,
+      imageName: "turtlerock",
+      coordinates: Coordinates(…)
+    ),
+    … (11 unchanged)
+  ]
 ```
 
 ### expectNoDifference
@@ -272,17 +272,17 @@ diff to show exactly what is different between the two values:
 ```swift
 expectNoDifference(user, other)
 ```
-```diff
-expectNoDifference failed: …
+```text
+Difference: …
 
-  User(
-    favoriteNumbers: […],
-    id: 2,
--   name: "Blob"
-+   name: "Blob!"
-  )
+    User(
+      favoriteNumbers: […],
+      id: 2,
+  −   name: "Blob"
+  +   name: "Blob!"
+    )
 
-(First: -, Second: +)
+(First: −, Second: +)
 ```
 
 ### expectDifference
@@ -295,7 +295,7 @@ For example, given a very simple counter structure, we can write a test against 
 functionality:
 
 ```swift
-struct Counter {
+struct Counter: Equatable {
   var count = 0
   var isOdd = false
   mutating func increment() {
@@ -335,26 +335,29 @@ ModernCustomDump provides a few important ways to customize how a data type is d
 
 The ``CustomDumpStringConvertible`` protocol provides a simple way of converting a type to a raw
 string for the purpose of dumping. It is most appropriate for types that have a simple, un-nested
-internal representation, and typically its output fits on a single line, for example dates, UUIDs,
-URLs, etc:
+internal representation, and typically its output fits on a single line. The library conforms types
+like `Date`, `URL`, and `UUID` to it. You can do the same for your own types:
 
 ```swift
-extension URL: CustomDumpStringConvertible {
-  public var customDumpDescription: String {
-    "URL(\(self.absoluteString))"
+struct Temperature: CustomDumpStringConvertible {
+  var celsius: Double
+
+  var customDumpDescription: String {
+    "\(self.celsius) °C"
   }
 }
 
-customDump(URL(string: "https://www.pointfree.co/")!)
+customDump(Temperature(celsius: 21.5))
 ```
 ```text
-URL(https://www.pointfree.co/)
+21.5 °C
 ```
 
 ModernCustomDump also uses this protocol internally to provide more useful output for enums imported from
 Objective-C:
 
 ```swift
+import ModernCustomDump
 import UserNotifications
 
 print("dump:")

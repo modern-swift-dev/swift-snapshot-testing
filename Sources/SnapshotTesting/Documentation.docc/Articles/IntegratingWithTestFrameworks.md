@@ -5,30 +5,34 @@ native testing framework.
 
 ## Overview
 
-The Apple ecosystem currently has two primary testing frameworks, and unfortunately they are not
-compatible with each other. There is the XCTest framework, which is a private framework provided
-by Apple and heavily integrated into Xcode. And now there is Swift Testing, an open source testing
-framework built in Swift that is capable of integrating into a variety of environments.
+The Apple ecosystem currently has two primary testing frameworks. There is the XCTest framework,
+which is a private framework provided by Apple and heavily integrated into Xcode. And now there is
+Swift Testing, an open source testing framework built in Swift that is capable of integrating into a
+variety of environments.
 
-These two frameworks are not compatible in the sense that an assertion made in one framework
-from a test in the other framework will not trigger a test failure. So, if you are writing a test
-with the new `@Test` macro style, and you use a test helper that ultimately calls `XCTFail` under
-the hood, that will not bubble up to an actual test failure when tests are run. And similarly, if
-you have a test case inheriting from `XCTestCase` that ultimiately invokes the new style `#expect`
-macro, that too will not actually trigger a test failure.
+With Swift 6.4, an assertion of one framework also fails a test of the other: both `XCTFail` in a
+`@Test`, and `#expect` in a test method of an `XCTestCase`. `XCTFail` in a `@Test` also records a
+warning that an API was misused. If the tools version of your package is 6.0 to 6.3, `swift test`
+only records warnings for `XCTFail` in a `@Test`, and the test passes.
 
-However, these details have all been hidden away in the SnapshotTesting library. You can simply
-use ``assertSnapshot(of:as:named:options:fileID:file:testName:line:column:)`` in either an `XCTestCase`
+You don't need to think about this with the SnapshotTesting library. You can simply use
+``assertSnapshot(of:as:named:options:fileID:file:testName:line:column:)`` in either an `XCTestCase`
 subclass _or_ `@Test`, and it will dynamically detect what context it is running in and trigger
 the correct test failure:
 
 ```swift
-@Test 
+import SnapshotTesting
+import Testing
+import XCTest
+
+@MainActor
+@Test
 func testFeature() {
   assertSnapshot(of: MyView(), as: .image)  // ✅
 }
 
 class FeatureTests: XCTestCase {
+  @MainActor
   func testFeature() {
     assertSnapshot(of: MyView(), as: .image)  // ✅
   }
@@ -44,7 +48,7 @@ and ``SnapshotTestingConfiguration/record-swift.property``.
 
 The `diffTool` property allows you to customize how a command is printed to the test failure
 message that allows you to quickly open a diff of two files, such as
-[Kaleidoscope](http://kaleidoscope.app). The `record` property allows you to change the mode of
+[Kaleidoscope](https://kaleidoscope.app). The `record` property allows you to change the mode of
 assertion so that new snapshots are generated and saved to disk.
 
 These properties can be overridden for a scope of an operation using the
@@ -54,10 +58,11 @@ you can apply the ``Testing/Trait/snapshots`` trait to either a single test or a
 
 ```swift
 import SnapshotTesting
+import Testing
 
 @Suite(.snapshots(record: .failed, diffTool: .ksdiff))
 struct FeatureTests {
-  …
+  // …
 }
 ```
 
@@ -67,6 +72,9 @@ In an XCTest context, the simplest way to do this is to override the `invokeTest
 `XCTestCase` and wrap it in `withSnapshotTesting`:
 
 ```swift
+import SnapshotTesting
+import XCTest
+
 class FeatureTests: XCTestCase {
   override func invokeTest() {
     withSnapshotTesting(record: .failed, diffTool: .ksdiff) {
@@ -105,6 +113,10 @@ Add the trait to the suites that take snapshots, and name the snapshots of a par
 their argument:
 
 ```swift
+import SnapshotTesting
+import Testing
+
+@MainActor
 @Suite(.snapshots)
 struct ProfileTests {
   @Test(arguments: Theme.allCases) func profile(theme: Theme) {

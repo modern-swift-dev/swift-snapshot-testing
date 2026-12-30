@@ -14,5 +14,7 @@ these guides contain tips to do so.
 
 ### Guides
 
+- <doc:MigratingTo3.0>
+- <doc:MigratingTo2.0>
 - <doc:MigratingTo1.19>
 - <doc:MigratingTo1.17>

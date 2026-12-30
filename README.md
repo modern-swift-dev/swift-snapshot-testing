@@ -27,11 +27,11 @@ struct MyViewControllerTests {
 When an assertion first runs, a snapshot is automatically recorded to disk and the test will fail,
 printing out the file path of any newly-recorded reference.
 
-> ❌ failed - No reference was found on disk. Automatically recorded snapshot: …
+> ❌ No reference was found on disk. Automatically recorded snapshot: …
 >
-> open "…/MyAppTests/\_\_Snapshots\_\_/MyViewControllerTests/testMyViewController.png"
+> open "file:///…/MyAppTests/\_\_Snapshots\_\_/MyViewControllerTests/myViewController.1.png"
 >
-> Re-run "testMyViewController" to test against the newly-recorded snapshot.
+> Re-run "myViewController" to assert against the newly-recorded snapshot.
 
 Repeat test runs will load this reference and compare it with the runtime value. If they don't
 match, the test will fail and describe the difference. Failures can be inspected from Xcode's Report
@@ -54,12 +54,24 @@ withSnapshotTesting(record: .all) {
   assertSnapshot(of: vc2, as: .image)
   assertSnapshot(of: vc3, as: .image)
 }
+```
 
-// Record all snapshot failures in a Swift Testing suite:
+To record all snapshot failures in a Swift Testing suite, use the `.snapshots` trait:
+
+```swift
+import SnapshotTesting
+import Testing
+
 @Suite(.snapshots(record: .failed))
 struct FeatureTests {}
+```
 
-// Record all snapshot failures in an 'XCTestCase' subclass:
+In an `XCTestCase` subclass, override `invokeTest`:
+
+```swift
+import SnapshotTesting
+import XCTest
+
 class FeatureTests: XCTestCase {
   override func invokeTest() {
     withSnapshotTesting(record: .failed) {
@@ -80,6 +92,7 @@ numbers of unnamed snapshots in any order, so new references aren't recorded unl
 `.serialized`. With the trait, every argument is compared with the same reference:
 
 ```swift
+@MainActor
 @Test(arguments: Theme.allCases) func profile(theme: Theme) {
   assertSnapshot(of: ProfileView(theme: theme), as: .image, named: theme.rawValue)
 }
@@ -180,13 +193,14 @@ snapshot-tested from a test target that imports `SnapshotTesting`:
 @testable import MyFeature
 import SnapshotTesting
 import Testing
+import UIKit
 
 @MainActor
 struct MyViewTests {
   @Test func snapshots() {
     let compactLight = ViewImageConfig.iPhone17Pro
     var compactDark = compactLight
-    compactDark.traits = UITraitCollection(userInterfaceStyle: .dark)
+    compactDark.traits = compactLight.traits.modifyingTraits { $0.userInterfaceStyle = .dark }
 
     assertSnapshots(
       of: MyView_Previews.self,
@@ -262,6 +276,7 @@ preflight:
 import Foundation
 import SnapshotTesting
 import Testing
+import UIKit
 
 func assertSnapshotEnvironment(
   simulatorModelIdentifier: String,
@@ -321,16 +336,15 @@ assertSnapshot(of: user, as: .json)
 
 assertSnapshot(of: user, as: .plist)
 // <?xml version="1.0" encoding="UTF-8"?>
-// <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
-//  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+// <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 // <plist version="1.0">
 // <dict>
-//   <key>bio</key>
-//   <string>Blobbed around the world.</string>
-//   <key>id</key>
-//   <integer>1</integer>
-//   <key>name</key>
-//   <string>Blobby</string>
+// 	<key>bio</key>
+// 	<string>Blobbed around the world.</string>
+// 	<key>id</key>
+// 	<integer>1</integer>
+// 	<key>name</key>
+// 	<string>Blobby</string>
 // </dict>
 // </plist>
 ```
@@ -402,6 +416,7 @@ targets.
 If you want to use SnapshotTesting in any other project that uses
 [SwiftPM](https://swift.org/package-manager/), add the package as a dependency in `Package.swift`:
 
+<!-- sample: manifest -->
 ```swift
 dependencies: [
   .package(
@@ -413,6 +428,7 @@ dependencies: [
 
 Next, add `SnapshotTesting` as a dependency of your test target:
 
+<!-- sample: manifest -->
 ```swift
 targets: [
   .target(name: "MyApp"),
@@ -429,6 +445,7 @@ targets: [
 To share SwiftUI preview definitions with snapshot tests, add the lightweight `SnapshotPreviews`
 product to the source target as well:
 
+<!-- sample: manifest -->
 ```swift
 targets: [
   .target(
@@ -503,8 +520,8 @@ Custom Dump was imported from
     }
     ```
 
-[available-strategies]: https://github.com/modern-swift-dev/swift-snapshot-testing/blob/main/Sources/SnapshotTesting/Documentation.docc/Extensions/Snapshotting.md
-[defining-strategies]: https://github.com/modern-swift-dev/swift-snapshot-testing/blob/main/Sources/SnapshotTesting/Documentation.docc/Articles/CustomStrategies.md
+[available-strategies]: https://modern-swift-dev.github.io/docs/swift-snapshot-testing/api/snapshottesting/documentation/snapshottesting/snapshotting/
+[defining-strategies]: https://modern-swift-dev.github.io/docs/swift-snapshot-testing/api/snapshottesting/documentation/snapshottesting/customstrategies/
 
 ## Contributing
 

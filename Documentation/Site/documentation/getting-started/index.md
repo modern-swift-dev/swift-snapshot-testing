@@ -15,8 +15,11 @@ In Xcode, add the package URL to the test target that owns your tests. Swift Pac
 
 *Package.swift*
 
+<!-- sample: manifest -->
 ```swift
-.package(url: "https://github.com/modern-swift-dev/swift-snapshot-testing", from: "{{version}}")
+dependencies: [
+  .package(url: "https://github.com/modern-swift-dev/swift-snapshot-testing", from: "{{version}}")
+]
 ```
 
 ## Write the assertion

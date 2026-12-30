@@ -19,13 +19,18 @@ For example, given the following `image` strategy on `UIView`:
 Snapshotting<UIView, UIImage>.image
 ```
 
-We can define an `image` strategy on `UIViewController` using the `pullback` method:
+We can define a `viewImage` strategy on `UIViewController` using the `pullback` method:
 
 ``` swift
+import SnapshotTesting
+import UIKit
+
 extension Snapshotting where Value: UIViewController, Format == UIImage {
-  public static let image: Snapshotting = Snapshotting<UIView, UIImage>
-    .image
-    .pullback { viewController in viewController.view }
+  @MainActor static var viewImage: Snapshotting {
+    Snapshotting<UIView, UIImage>
+      .image
+      .pullback { viewController in viewController.view }
+  }
 }
 ```
 
@@ -54,13 +59,18 @@ to be returned from the transform function, `asyncPullback` and `Async` allow us
 a value that can pass its callback along to the scope in which the image has been created.
 
 ``` swift
+import SnapshotTesting
+import WebKit
+
 extension Snapshotting where Value == WKWebView, Format == UIImage {
-  public static let image: Snapshotting = Snapshotting<UIImage, UIImage>
-    .image
-    .asyncPullback { webView in
-      Async { callback in
-        webView.takeSnapshot(with: nil) { image, error in
-          callback(image!)
+  @MainActor static var webImage: Snapshotting {
+    Snapshotting<UIImage, UIImage>
+      .image
+      .asyncPullback { webView in
+        Async { callback in
+          webView.takeSnapshot(with: nil) { image, error in
+            callback(image!)
+          }
         }
       }
   }
@@ -76,18 +86,23 @@ For example, were we to define a strategy for `WKWebView` _without_
 ``Snapshotting/asyncPullback(_:)``:
 
 ``` swift
+import SnapshotTesting
+import WebKit
+
 extension Snapshotting where Value == WKWebView, Format == UIImage {
-  public static let image = Snapshotting(
-    pathExtension: "png",
-    diffing: .image,
-    asyncSnapshot: { webView in
-      Async { callback in
-        webView.takeSnapshot(with: nil) { image, error in
-          callback(image!)
+  @MainActor static var webImage: Snapshotting {
+    Snapshotting(
+      pathExtension: "png",
+      diffing: .image,
+      asyncSnapshot: { webView in
+        Async { callback in
+          webView.takeSnapshot(with: nil) { image, error in
+            callback(image!)
+          }
         }
       }
-    }
-  )
+    )
+  }
 }
 ```
 

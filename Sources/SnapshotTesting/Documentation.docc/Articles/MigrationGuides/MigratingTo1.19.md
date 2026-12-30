@@ -26,19 +26,21 @@ instead of `XCTAttachment`s.
     // Before
 
     extension Diffing where Value == MyImage {
-      static let myImage = Diffing(
-        toData: { $0.pngData()! },
-        fromData: { MyImage(data: $0)! }
-      ) { old, new in
-        guard old != new else { return nil }
-        let oldAttachment = XCTAttachment(image: old)
-        oldAttachment.name = "reference"
-        let newAttachment = XCTAttachment(image: new)
-        newAttachment.name = "failure"
-        return (
-          "Images did not match",
-          [oldAttachment, newAttachment]
-        )
+      static var myImage: Diffing {
+        Diffing(
+          toData: { $0.pngData()! },
+          fromData: { MyImage(data: $0)! }
+        ) { old, new in
+          guard old != new else { return nil }
+          let oldAttachment = XCTAttachment(image: old)
+          oldAttachment.name = "reference"
+          let newAttachment = XCTAttachment(image: new)
+          newAttachment.name = "failure"
+          return (
+            "Images did not match",
+            [oldAttachment, newAttachment]
+          )
+        }
       }
     }
     ```
@@ -48,18 +50,20 @@ instead of `XCTAttachment`s.
     // After
 
     extension Diffing where Value == MyImage {
-      static let myImage = Diffing.diff(
-        toData: { $0.pngData()! },
-        fromData: { MyImage(data: $0)! }
-      ) { old, new in
-        guard old != new else { return nil }
-        return (
-          "Images did not match",
-          [
-            .data(old.pngData()!, name: "reference.png"),
-            .data(new.pngData()!, name: "failure.png"),
-          ]
-        )
+      static var myImage: Diffing {
+        Diffing.diff(
+          toData: { $0.pngData()! },
+          fromData: { MyImage(data: $0)! }
+        ) { old, new in
+          guard old != new else { return nil }
+          return (
+            "Images did not match",
+            [
+              .data(old.pngData()!, name: "reference.png"),
+              .data(new.pngData()!, name: "failure.png"),
+            ]
+          )
+        }
       }
     }
     ```

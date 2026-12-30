@@ -74,10 +74,10 @@
         ///
         /// ```
         /// curl \
-        ///   --request "POST" \
-        ///   --header "Accept: text/html" \
-        ///   --data "pricing[billing]=monthly&pricing[lane]=individual" \
-        ///   "https://www.pointfree.co/subscribe"
+        /// 	--request "POST" \
+        /// 	--header "Accept: text/html" \
+        /// 	--data "pricing[billing]=monthly&pricing[lane]=individual" \
+        /// 	"https://www.pointfree.co/subscribe"
         /// ```
         ///
         /// The command can be run in a script, or pasted into bash or zsh, to send the same request.

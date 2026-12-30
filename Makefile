@@ -1,7 +1,7 @@
 # Override with a shell-quoted file list to check only changed Swift files.
 SWIFT_FILES ?= .
 
-.PHONY: setup lint format test test-linux test-macos test-ios test-ios-host test-swift test-tvos test-watchos test-all
+.PHONY: setup lint format test test-docs test-linux test-macos test-ios test-ios-host test-swift test-tvos test-watchos test-all
 
 setup:
 
@@ -49,6 +49,10 @@ test-ios-host:
 		-project Tests/HostApp/HostApp.xcodeproj \
 		-scheme HostAppTests \
 		-destination platform="iOS Simulator,name=iPhone 18 Pro,OS=27.3" | mint run --no-install cpisciotta/xcbeautify -q
+
+# Compiles the Swift samples of the documentation. CI does not run this.
+test-docs:
+	Documentation/check-samples.py
 
 test: test-swift
 

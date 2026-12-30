@@ -11,12 +11,6 @@
 /// The library conforms a bunch of Foundation types to this protocol to simplify their dump output:
 ///
 /// ```swift
-/// extension URL: CustomDumpStringConvertible {
-///   public var customDumpDescription: String {
-///     "URL(\(self.absoluteString))"
-///   }
-/// }
-///
 /// customDump(URL(string: "https://www.pointfree.co/")!)
 /// ```
 /// ```text
@@ -27,6 +21,7 @@
 /// from Objective-C:
 ///
 /// ```swift
+/// import ModernCustomDump
 /// import UserNotifications
 ///
 /// print("dump:")

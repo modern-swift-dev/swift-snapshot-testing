@@ -457,11 +457,12 @@ public struct SnapshotAssertionOptions: Sendable {
 ///
 /// Third party snapshot assert helpers can be built on top of this function. Simply invoke
 /// `verifySnapshot` with your own arguments, and then invoke `XCTFail` with the string returned if
-/// it is non-`nil`. For example, if you want the snapshot directory to be determined by an
-/// environment variable, you can create your own assert helper like so:
+/// it is non-`nil`. In a Swift Testing test, use `Issue.record` instead of `XCTFail`. For example, if
+/// you want the snapshot directory to be determined by an environment variable, you can create your own
+/// assert helper like so:
 ///
 /// ```swift
-/// public func myAssertSnapshot<Value, Format>(
+/// @MainActor func myAssertSnapshot<Value, Format>(
 ///   of value: @autoclosure () throws -> Value,
 ///   as snapshotting: Snapshotting<Value, Format>,
 ///   named name: String? = nil,
@@ -472,26 +473,26 @@ public struct SnapshotAssertionOptions: Sendable {
 ///   testName: String = #function,
 ///   line: UInt = #line,
 ///   column: UInt = #column
-///   ) {
-///
-///     let snapshotDirectory = ProcessInfo.processInfo.environment["SNAPSHOT_REFERENCE_DIR"]! + "/" + #file
-///     let failure = verifySnapshot(
-///       of: try value(),
-///       as: snapshotting,
-///       named: name,
-///       options: SnapshotAssertionOptions(
-///         record: record,
-///         snapshotDirectory: snapshotDirectory,
-///         timeout: timeout
-///       ),
-///       fileID: fileID,
-///       file: file,
-///       testName: testName,
-///       line: line,
-///       column: column
-///     )
-///     guard let message = failure else { return }
-///     XCTFail(message, file: file, line: line)
+/// ) {
+///   // One directory for each test file, such as "MyAppTests/FeatureTests.swift".
+///   let snapshotDirectory = ProcessInfo.processInfo.environment["SNAPSHOT_REFERENCE_DIR"]! + "/\(fileID)"
+///   let failure = verifySnapshot(
+///     of: try value(),
+///     as: snapshotting,
+///     named: name,
+///     options: SnapshotAssertionOptions(
+///       record: record,
+///       snapshotDirectory: snapshotDirectory,
+///       timeout: timeout
+///     ),
+///     fileID: fileID,
+///     file: file,
+///     testName: testName,
+///     line: line,
+///     column: column
+///   )
+///   guard let message = failure else { return }
+///   XCTFail(message, file: file, line: line)
 /// }
 /// ```
 ///

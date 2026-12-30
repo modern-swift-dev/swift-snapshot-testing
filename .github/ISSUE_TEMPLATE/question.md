@@ -7,4 +7,4 @@ assignees: ''
 
 ---
 
-SnapshotTesting uses GitHub issues for bugs. For more general discussion and help, please use [GitHub Discussions](https://github.com/choule99/swift-snapshot-testing/discussions).
+The [documentation](https://modern-swift-dev.github.io/docs/swift-snapshot-testing/) may already answer your question. If not, ask it here.

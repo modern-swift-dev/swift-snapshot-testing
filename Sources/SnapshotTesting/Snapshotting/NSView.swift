@@ -73,6 +73,7 @@
         /// A snapshot strategy for comparing views based on a recursive description of their properties
         /// and hierarchies.
         ///
+        /// <!-- sample: macOS -->
         /// ``` swift
         /// assertSnapshot(of: view, as: .recursiveDescription)
         /// ```
@@ -80,9 +81,9 @@
         /// Records:
         ///
         /// ```
-        /// [   AF      LU ] h=--- v=--- NSButton "Push Me" f=(0,0,77,32) b=(-)
-        ///   [   A       LU ] h=--- v=--- NSButtonBezelView f=(0,0,77,32) b=(-)
-        ///   [   AF      LU ] h=--- v=--- NSButtonTextField "Push Me" f=(10,6,57,16) b=(-)
+        /// [   AF    !  LU ] h=--- v=--- NSButton "Push Me" f=(0,0,77,24) b=(-)
+        ///   [   AF    ! WLU ] h=--- v=--- _TtGC6AppKit18_NSCoreHostingViewVS_12AppKitButton_ f=(0,0,0,0) b=(-) => <NSViewBackingLayer>
+        /// A=autoresizesSubviews, C=canDrawConcurrently, D=needsDisplay, F=flipped, G=gstate, H=hidden (h=by ancestor), L=needsLayout (l=child needsLayout), U=needsUpdateConstraints (u=child needsUpdateConstraints), O=opaque, P=preservesContentDuringLiveResize, S=scaled/rotated, W=wantsLayer (w=ancestor wantsLayer), V=needsVibrancy (v=allowsVibrancy), #=has surface
         /// ```
         static var recursiveDescription: Snapshotting {
             SimplySnapshotting.lines.throwingPullback { view in

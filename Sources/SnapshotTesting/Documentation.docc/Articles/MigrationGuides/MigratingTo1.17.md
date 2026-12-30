@@ -54,10 +54,10 @@ Rather than overriding `isRecording` or `diffTool` directly in your tests, you c
     ```swift
     // Before
 
-    func testFeature() {
+    @MainActor func testFeature() {
       isRecording = true 
       diffTool = "ksdiff"
-      assertSnapshot(…)
+      assertSnapshot(of: vc, as: .image)
     }
     ```
   }
@@ -65,9 +65,9 @@ Rather than overriding `isRecording` or `diffTool` directly in your tests, you c
     ```swift
     // After
 
-    func testFeature() {
+    @MainActor func testFeature() {
       withSnapshotTesting(record: .all, diffTool: .ksdiff) {
-        assertSnapshot(…)
+        assertSnapshot(of: vc, as: .image)
       }
     }
     ```
@@ -158,10 +158,11 @@ must use what are known as "test traits":
 
 ```swift
 import SnapshotTesting
+import Testing
 
 @Suite(.snapshots(record: .all, diffTool: .ksdiff))
 struct FeatureTests {
-  …
+  // …
 }
 ```
 

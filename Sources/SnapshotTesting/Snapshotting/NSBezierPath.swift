@@ -10,6 +10,7 @@
 
         /// A snapshot strategy for comparing bezier paths based on pixel equality.
         ///
+        /// <!-- sample: macOS -->
         /// ``` swift
         /// // Match reference perfectly.
         /// assertSnapshot(of: path, as: .image)

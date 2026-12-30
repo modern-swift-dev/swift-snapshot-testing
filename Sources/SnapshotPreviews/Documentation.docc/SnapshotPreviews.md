@@ -7,21 +7,42 @@ Declare a concrete type that explicitly conforms to both `PreviewProvider` and
 and a default `previews` implementation.
 
 ```swift
-struct MyView_Previews: PreviewProvider, SnapshotProvider {
-    static let defaultLayout: PreviewSnapshotLayout = .device
+import SnapshotPreviews
+import SwiftUI
 
-    @SnapshotBuilder
-    static var snapshots: [PreviewSnapshot] {
-        PreviewSnapshot("Default") {
-            MyView()
-        }
+struct MyView_Previews: PreviewProvider, SnapshotProvider {
+  static let defaultLayout: PreviewSnapshotLayout = .device
+
+  @SnapshotBuilder
+  static var snapshots: [PreviewSnapshot] {
+    PreviewSnapshot("Default") {
+      MyView()
     }
+  }
 }
 ```
 
-Import `SnapshotTesting` in a test target and pass the provider type to `assertSnapshots(of:)`, or
-iterate ``SnapshotProvider/resolvedSnapshots`` to use custom strategies with provider layout
-defaults applied. The raw ``SnapshotProvider/snapshots`` collection remains available when the
+Import `SnapshotTesting` in a test target and pass the provider type to `assertSnapshots`:
+
+```swift
+@testable import MyFeature
+import SnapshotTesting
+import Testing
+
+@MainActor
+struct MyViewTests {
+  @Test func snapshots() {
+    assertSnapshots(of: MyView_Previews.self, on: .iPhone17Pro)
+  }
+}
+```
+
+A snapshot with the ``PreviewSnapshotLayout/device`` layout, like the one above, needs a device: pass
+one with `on:`, or several with `configurations:`. Both are only available on iOS and tvOS. The other
+layouts also work with `assertSnapshots(of:)`.
+
+You can also iterate ``SnapshotProvider/resolvedSnapshots`` to use custom strategies with provider
+layout defaults applied. The raw ``SnapshotProvider/snapshots`` collection remains available when the
 declaration metadata is needed directly.
 
 Transform the views in one snapshot with ``PreviewSnapshot/mapView(_:)`` or in a collection with

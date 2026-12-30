@@ -23,7 +23,7 @@
 
         /// Asserts that every snapshot supplied by a preview provider matches its image reference.
         ///
-        /// Snapshots using the ``PreviewSnapshotLayout/device`` layout require the overload that accepts a
+        /// Snapshots using the `PreviewSnapshotLayout.device` layout require the overload that accepts a
         /// `ViewImageConfig`. Fails if the provider has no snapshots or a preview renders nothing.
         @MainActor public func assertSnapshots(
             of provider: (some SnapshotProvider).Type,
@@ -61,7 +61,7 @@
         /// Asserts that every snapshot supplied by a preview provider matches its image reference.
         ///
         /// The device configuration is used by snapshots whose layout is
-        /// ``PreviewSnapshotLayout/device``. Fixed and size-to-fit snapshots keep their declared layouts.
+        /// `PreviewSnapshotLayout.device`. Fixed and size-to-fit snapshots keep their declared layouts.
         /// Fails if the provider has no snapshots or a preview renders nothing.
         @MainActor public func assertSnapshots(
             of provider: (some SnapshotProvider).Type,

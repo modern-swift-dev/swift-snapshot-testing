@@ -11,7 +11,7 @@ import IssueReporting
 /// For example, given a very simple counter structure, we can write a test against its incrementing
 /// functionality:
 /// ```swift
-/// struct Counter {
+/// struct Counter: Equatable {
 ///   var count = 0
 ///   var isOdd = false
 ///   mutating func increment() {

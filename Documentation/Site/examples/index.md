@@ -29,6 +29,29 @@ struct SettingsTests {
 }
 ```
 
+Pass a device or traits to the strategy to choose what the view is rendered for. The simulator that
+runs the test can be a different one.
+
+*SettingsTests.swift*
+
+```swift
+import SnapshotTesting
+import Testing
+import UIKit
+
+@MainActor
+struct SettingsDeviceTests {
+  @Test func smallPhone() {
+    assertSnapshot(of: SettingsView(), as: .image(layout: .device(config: .iPhoneSe)))
+  }
+
+  @Test func darkMode() {
+    let dark = UITraitCollection(userInterfaceStyle: .dark)
+    assertSnapshot(of: SettingsView(), as: .image(layout: .device(config: .iPhone17Pro), traits: dark))
+  }
+}
+```
+
 ## XCTest
 
 The assertion works in existing XCTest suites too. A test target can migrate one test at a time.
@@ -84,6 +107,44 @@ struct ProfileTests {
 
 <a id="formats"></a>
 
+## Text formats
+
+Any `Encodable` value can be compared as JSON or as a property list, and a `URLRequest` as raw text or
+as a cURL command. The recursive description of a view lists its hierarchy.
+
+*FormatTests.swift*
+
+```swift
+import SnapshotTesting
+import Testing
+import UIKit
+
+struct Account: Encodable {
+  let name: String
+}
+
+@MainActor
+struct FormatTests {
+  @Test func account() {
+    let account = Account(name: "Blob")
+    assertSnapshot(of: account, as: .json)
+    assertSnapshot(of: account, as: .plist)
+  }
+
+  @Test func request() throws {
+    var request = URLRequest(url: try #require(URL(string: "https://example.com/accounts")))
+    request.httpMethod = "POST"
+    request.httpBody = Data("name=Blob".utf8)
+    assertSnapshot(of: request, as: .raw)
+    assertSnapshot(of: request, as: .curl)
+  }
+
+  @Test func label() {
+    assertSnapshot(of: UILabel(), as: .recursiveDescription)
+  }
+}
+```
+
 ## Inline snapshots
 
 For short text output, keep the expected result beside the assertion. The inline module can rewrite it when recording is enabled.
@@ -94,9 +155,14 @@ For short text output, keep the expected result beside the assertion. The inline
 import InlineSnapshotTesting
 import Testing
 
+struct User: Encodable {
+  let name: String
+}
+
 @MainActor
 struct UserTests {
   @Test func userJSON() {
+    let user = User(name: "Blob")
     assertInlineSnapshot(of: user, as: .json) {
       """
       {

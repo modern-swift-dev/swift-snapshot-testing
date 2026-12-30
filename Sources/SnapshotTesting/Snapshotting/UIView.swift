@@ -77,7 +77,7 @@
         /// and hierarchies.
         ///
         /// ``` swift
-        /// s// Layout on the current device.
+        /// // Layout on the current device.
         /// assertSnapshot(of: view, as: .recursiveDescription)
         ///
         /// // Layout with a certain size.
@@ -90,8 +90,8 @@
         /// Records:
         ///
         /// ```
-        /// <UIButton; frame = (0 0; 22 22); opaque = NO; layer = <CALayer>>
-        ///    | <UIImageView; frame = (0 0; 22 22); clipsToBounds = YES; opaque = NO; userInteractionEnabled = NO; layer = <CALayer>>
+        /// <UIButton; frame = (0 0; 25.6667 25.6667); opaque = NO; gestureRecognizers = <NSArray>; layer = <CALayer>>
+        ///    | <UIImageView; frame = (0 0; 25.6667 25.6667); clipsToBounds = YES; opaque = NO; userInteractionEnabled = NO; image = <UIImage symbol "plus.circle"; (26 26)@3{2}>; layer = <CALayer>>
         /// ```
         static var recursiveDescription: Snapshotting {
             Snapshotting.recursiveDescription()

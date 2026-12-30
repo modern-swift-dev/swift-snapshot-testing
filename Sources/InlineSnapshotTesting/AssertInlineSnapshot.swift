@@ -346,7 +346,7 @@ public struct InlineSnapshotSyntaxDescriptor: Hashable, Sendable {
     ///
     /// ```swift
     /// customInlineSnapshot(of: value, "Should match") {
-    ///   // Inline snapshot...
+    ///   "Inline snapshot..."
     /// }
     /// ```
     ///
@@ -357,7 +357,7 @@ public struct InlineSnapshotSyntaxDescriptor: Hashable, Sendable {
     /// customInlineSnapshot("Should match") {
     ///   // Some other parameter...
     /// } matches: {
-    ///   // Inline snapshot...
+    ///   "Inline snapshot..."
     /// }
     /// ```
     ///

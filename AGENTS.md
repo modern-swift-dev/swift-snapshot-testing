@@ -31,6 +31,7 @@ make setup       # Install Homebrew and Mint dependencies
 make lint        # Run SwiftLint
 make format      # Run SwiftFormat and SwiftLint fixes
 make test-swift  # Run the Swift package tests
+make test-docs   # Compile the Swift samples of the documentation
 make test-all    # Run Swift, Apple-platform, and Linux suites
 ```
 

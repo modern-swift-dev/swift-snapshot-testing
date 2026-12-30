@@ -23,8 +23,8 @@ public extension Snapshotting where Value: CaseIterable, Format == String {
     /// }
     ///
     /// assertSnapshot(
-    ///   of: \Direction.rotatedLeft,
-    ///   as: .func(into: .description)
+    ///   of: { $0.rotatedLeft },
+    ///   as: Snapshotting<Direction, String>.func(into: .description)
     /// )
     /// ```
     ///

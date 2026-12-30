@@ -18,8 +18,8 @@ a `testMySnapshot()` method in a `MySnapshotTests.swift` file, the snapshot will
 ```sh
 $ cat __Snapshots__/MySnapshotTests/testMySnapshot.2.json
 {
-  "id": 42,
-  "name": "Blob"
+  "id" : 42,
+  "name" : "Blob"
 }
 ```
 
@@ -39,17 +39,24 @@ by future test runs, and fail:
 assertInlineSnapshot(of: value, as: .json) {  // ❌
   """
   {
-    "id": 42,
-    "name": "Blob"
+    "id" : 42,
+    "name" : "Blob"
   }
   """
 }
 ```
 
 ```
-❌ failed - Automatically recorded a new snapshot.
+❌ failed - Automatically recorded a new snapshot. Difference: …
 
-Re-run "testMySnapshot" to test against the newly-recorded snapshot.
+  @@ −1,1 +1,4 @@
+  −
+  +{
+  +  "id" : 42,
+  +  "name" : "Blob"
+  +}
+
+Re-run "testMySnapshot()" to assert against the newly-recorded snapshot.
 ```
 
 ### When snapshots are written
@@ -86,12 +93,12 @@ snapshot if the value is always the same. If the values differ, the test fails a
 >
 > We would love for this to be fixed. Please [file feedback][apple-feedback] with Apple to improve
 > things, or if you have an idea of how we can improve things from the library, please
-> [start a discussion][discussions] or [open a pull request][pull-requests].
+> [open an issue][issues] or [a pull request][pull-requests].
 
 [apple-feedback]: https://www.apple.com/feedback/
-[discussions]: https://github.com/choule99/swift-snapshot-testing/discussions
-[pull-requests]: https://github.com/choule99/swift-snapshot-testing/pulls
-[swift-snapshot-testing]: https://github.com/choule99/swift-snapshot-testing
+[issues]: https://github.com/modern-swift-dev/swift-snapshot-testing/issues
+[pull-requests]: https://github.com/modern-swift-dev/swift-snapshot-testing/pulls
+[swift-snapshot-testing]: https://github.com/modern-swift-dev/swift-snapshot-testing
 
 ## Topics
 

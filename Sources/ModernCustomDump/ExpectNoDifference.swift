@@ -21,15 +21,15 @@ import IssueReporting
 /// expectNoDifference(user1, user2)
 /// ```
 /// ```text
-/// expectNoDifference failed: …
+/// Difference: …
 ///
 ///     User(
 ///       id: 42,
-///   -   name: "Blob"
+///   −   name: "Blob"
 ///   +   name: "Blob, Esq."
 ///     )
 ///
-/// (First: -, Second: +)
+/// (First: −, Second: +)
 /// ```
 ///
 /// - Parameters:

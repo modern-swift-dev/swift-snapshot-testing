@@ -64,7 +64,10 @@
 /// }
 ///
 /// struct LoginState: CustomDumpReflectable {
-///   ...
+///   var email = ""
+///   var password = ""
+///   var token: String
+///
 ///   var customDumpMirror: Mirror {
 ///     .init(
 ///       self,
