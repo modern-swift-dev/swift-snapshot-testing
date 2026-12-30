@@ -157,12 +157,8 @@ class RecordTests: BaseTestCase {
         }
 
         func testRecordFailed_WithArtifactsDirectory() async throws {
-            let artifactsDirectory = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            defer { try? FileManager.default.removeItem(at: artifactsDirectory) }
-            let artifactURL = artifactsDirectory
-                .appendingPathComponent("RecordTests", isDirectory: true)
-                .appendingPathComponent(snapshotURL.lastPathComponent)
+            let artifactsDirectory = try TemporaryDirectory()
+            defer { artifactsDirectory.remove() }
             try Data("999".utf8).write(to: snapshotURL)
 
             XCTExpectFailure {
@@ -171,7 +167,7 @@ class RecordTests: BaseTestCase {
                     as: .json,
                     options: .init(
                         record: .failed,
-                        artifactsDirectory: artifactsDirectory.path
+                        artifactsDirectory: artifactsDirectory.url.path
                     )
                 )
             } issueMatcher: {
@@ -180,7 +176,7 @@ class RecordTests: BaseTestCase {
             }
 
             try XCTAssertEqual(String(contentsOf: snapshotURL, encoding: .utf8), "999")
-            try XCTAssertEqual(String(contentsOf: artifactURL, encoding: .utf8), "42")
+            try XCTAssertEqual(artifacts(in: artifactsDirectory), [snapshotURL.lastPathComponent: "42"])
         }
     #endif
 
@@ -265,19 +261,15 @@ class RecordTests: BaseTestCase {
         #if os(Android)
             throw XCTSkip("cannot save next to file on Android")
         #else
-            let artifactsDirectory = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            defer { try? FileManager.default.removeItem(at: artifactsDirectory) }
-            let artifactURL = artifactsDirectory
-                .appendingPathComponent("RecordTests", isDirectory: true)
-                .appendingPathComponent(snapshotURL.lastPathComponent)
+            let artifactsDirectory = try TemporaryDirectory()
+            defer { artifactsDirectory.remove() }
 
             let failure = verifySnapshot(
                 of: 42,
                 as: .json,
                 options: .init(
                     record: .failed,
-                    artifactsDirectory: artifactsDirectory.path
+                    artifactsDirectory: artifactsDirectory.url.path
                 )
             )
 
@@ -286,7 +278,7 @@ class RecordTests: BaseTestCase {
                 "No reference was found on disk. Snapshot was not recorded because an artifacts directory is configured."
             )
             XCTAssertFalse(FileManager.default.fileExists(atPath: snapshotURL.path))
-            try XCTAssertEqual(String(contentsOf: artifactURL, encoding: .utf8), "42")
+            try XCTAssertEqual(artifacts(in: artifactsDirectory), [snapshotURL.lastPathComponent: "42"])
         #endif
     }
 
@@ -294,19 +286,15 @@ class RecordTests: BaseTestCase {
         #if os(Android)
             throw XCTSkip("cannot save next to file on Android")
         #else
-            let artifactsDirectory = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            defer { try? FileManager.default.removeItem(at: artifactsDirectory) }
-            let artifactURL = artifactsDirectory
-                .appendingPathComponent("RecordTests", isDirectory: true)
-                .appendingPathComponent(snapshotURL.lastPathComponent)
+            let artifactsDirectory = try TemporaryDirectory()
+            defer { artifactsDirectory.remove() }
 
             let failure = verifySnapshot(
                 of: 42,
                 as: .json,
                 options: .init(
                     record: .never,
-                    artifactsDirectory: artifactsDirectory.path
+                    artifactsDirectory: artifactsDirectory.url.path
                 )
             )
 
@@ -315,7 +303,12 @@ class RecordTests: BaseTestCase {
                 "No reference was found on disk. New snapshot was not recorded because recording is disabled"
             )
             XCTAssertFalse(FileManager.default.fileExists(atPath: snapshotURL.path))
-            try XCTAssertEqual(String(contentsOf: artifactURL, encoding: .utf8), "42")
+            try XCTAssertEqual(artifacts(in: artifactsDirectory), [snapshotURL.lastPathComponent: "42"])
         #endif
+    }
+
+    /// The contents of every saved snapshot, by file name.
+    private func artifacts(in directory: TemporaryDirectory) throws -> [String: String] {
+        try Dictionary(uniqueKeysWithValues: directory.files().map { (($0.key as NSString).lastPathComponent, $0.value) })
     }
 }

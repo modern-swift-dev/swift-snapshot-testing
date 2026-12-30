@@ -24,7 +24,7 @@ public struct Diffing<Value>: Sendable {
                 guard let (message, attachments) = diff($0, $1) else {
                     return nil
                 }
-                return (message, attachments.map(DiffAttachment.xcTest))
+                return (message, attachments.map(DiffAttachment.init))
             }
         }
         get {
@@ -32,15 +32,7 @@ public struct Diffing<Value>: Sendable {
                 guard let (message, attachments) = diffV2($0, $1) else {
                     return nil
                 }
-                return (
-                    message,
-                    attachments.compactMap {
-                        guard case let .xcTest(attachment) = $0 else {
-                            return nil
-                        }
-                        return attachment
-                    }
-                )
+                return (message, attachments.map(\.xcTestAttachment))
             }
         }
         set {
@@ -48,7 +40,7 @@ public struct Diffing<Value>: Sendable {
                 guard let (message, attachments) = newValue($0, $1) else {
                     return nil
                 }
-                return (message, attachments.map(DiffAttachment.xcTest))
+                return (message, attachments.map(DiffAttachment.init))
             }
         }
     }
@@ -122,3 +114,51 @@ public enum DiffAttachment {
     /// Xcode, taking the content type from the name's extension.
     case data(Data, name: String)
 }
+
+/// The contents and name of a ``DiffAttachment/data(_:name:)``.
+final class AttachedFile: Sendable {
+    let data: Data
+    let name: String
+
+    init(data: Data, name: String) {
+        self.data = data
+        self.name = name
+    }
+}
+
+extension DiffAttachment {
+    /// Restores an attachment that went through the deprecated API, which knows only XCTest's type.
+    init(_ attachment: XCTAttachment) {
+        self = attachment.file.map { .data($0.data, name: $0.name) } ?? .xcTest(attachment)
+    }
+
+    var xcTestAttachment: XCTAttachment {
+        switch self {
+            case let .xcTest(attachment):
+                attachment
+            case let .data(data, name):
+                XCTAttachment(file: AttachedFile(data: data, name: name))
+        }
+    }
+}
+
+#if !os(Linux) && !os(Android) && !os(Windows)
+    // NB: Only the address is used, as the key of an associated object.
+    private nonisolated(unsafe) var fileKey: UInt8 = 0
+
+    private extension XCTAttachment {
+        /// The file that the attachment was made from, if it comes from a ``DiffAttachment``.
+        var file: AttachedFile? {
+            objc_getAssociatedObject(self, &fileKey) as? AttachedFile
+        }
+
+        convenience init(file: AttachedFile) {
+            self.init(
+                uniformTypeIdentifier: SnapshotTesting.uniformTypeIdentifier(fromExtension: (file.name as NSString).pathExtension),
+                name: file.name,
+                payload: file.data
+            )
+            objc_setAssociatedObject(self, &fileKey, file, .OBJC_ASSOCIATION_RETAIN)
+        }
+    }
+#endif

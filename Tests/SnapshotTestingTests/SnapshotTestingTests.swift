@@ -2619,7 +2619,7 @@ final class SnapshotTestingTests: BaseTestCase {
                 )
 
             XCTExpectFailure {
-                withSnapshotTesting(record: .failed) {
+                withSnapshotTesting(record: .never) {
                     #if canImport(UIKit)
                         assertSnapshot(
                             of: UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10)),

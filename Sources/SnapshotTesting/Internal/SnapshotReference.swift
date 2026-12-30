@@ -62,7 +62,6 @@ struct PreviewSnapshotName: Hashable, Sendable, CustomStringConvertible {
 /// The reference file that one snapshot is compared with.
 struct SnapshotReference {
     let url: URL
-    let pathExtension: String?
     let name: SnapshotName
     /// The test name as it appears in the file name.
     let testName: String
@@ -135,7 +134,6 @@ struct SnapshotReference {
         let otherTest = try SnapshotClaim(testName: caller.testName, name: claimedName).claim(url)
         return SnapshotReference(
             url: url,
-            pathExtension: pathExtension,
             name: name,
             testName: testName,
             hint: (name == .unnamed ? parameterizedTestHint : nil) ?? otherTest.map {
@@ -146,6 +144,17 @@ struct SnapshotReference {
             },
             recordingProblem: recordingProblem
         )
+    }
+
+    /// Where a failed snapshot is saved, which differs for every reference.
+    func artifactURL(in directory: URL, caller: SnapshotCaller) -> URL {
+        // NB: Use a hash that is the same in every run (FNV-1a), unlike `Hasher`.
+        let hash = "\(caller.filePath)\n\(url.deletingLastPathComponent().path)".utf8
+            .reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
+        let fileName = URL(fileURLWithPath: "\(caller.filePath)").deletingPathExtension().lastPathComponent
+        return directory
+            .appendingPathComponent("\(fileName)-\(String(hash, radix: 16))", isDirectory: true)
+            .appendingPathComponent(url.lastPathComponent)
     }
 
     /// Adds the reference to the failure of a preview snapshot, as one assertion takes many of them.
@@ -181,6 +190,11 @@ struct SnapshotClaim: Hashable, CustomStringConvertible {
         self.testName = (testName.hasSuffix("()") ? String(testName.dropLast(2)) : testName)
             .trimmingCharacters(in: CharacterSet(charactersIn: "`"))
         self.name = name
+    }
+
+    /// Whether a snapshot of this run uses the file as its reference.
+    @MainActor static func isClaimed(_ url: URL) -> Bool {
+        claims[key(for: url).path] != nil
     }
 
     /// Identifies a reference file, however its path is written.

@@ -121,9 +121,11 @@ public struct SnapshotAssertionOptions: Sendable {
     /// ``SnapshotTestingConfiguration/ReferenceStorage-swift.enum`` applies, or
     /// `__Snapshots__/<test file name>` next to the test file.
     public var snapshotDirectory: String?
-    /// The directory that receives the new output of a failed comparison, in a subdirectory named
-    /// after the test file. When `nil` or blank, the `SNAPSHOT_ARTIFACTS` environment variable
-    /// applies, then the temporary directory.
+    /// The directory that receives the new output of a failed comparison. When `nil` or blank, the
+    /// `SNAPSHOT_ARTIFACTS` environment variable applies, then the temporary directory.
+    ///
+    /// Each test file has a subdirectory, whose name is the file name and a code that differs for
+    /// files with the same name in other folders. References are never overwritten.
     ///
     /// Setting a directory here also stops missing references, and references re-recorded by
     /// ``SnapshotTestingConfiguration/Record-swift.struct/failed``, from being written.
@@ -849,16 +851,10 @@ public struct SnapshotAssertionOptions: Sendable {
 ) throws -> String? {
     var diffable = snapshot
     let testName = reference.testName
-    let snapshotFileUrl = reference.url
-    let snapshotDirectoryUrl = snapshotFileUrl.deletingLastPathComponent()
     let explicitArtifactsDirectory = options.artifactsDirectory.flatMap {
         $0.allSatisfy(\.isWhitespace) ? nil : $0
     }
     let hint = reference.hint.map { "\n\n\($0)" } ?? ""
-    let fileManager = FileManager.default
-    if !fileManager.fileExists(atPath: snapshotDirectoryUrl.path) {
-        try fileManager.createDirectory(at: snapshotDirectoryUrl, withIntermediateDirectories: true)
-    }
 
     // NB: Encoding can be expensive (e.g. PNG), so encode the snapshot at most once.
     var cachedSnapshotData: Data?
@@ -871,180 +867,162 @@ public struct SnapshotAssertionOptions: Sendable {
         return data
     }
 
-    @MainActor func recordSnapshot(writeToDisk: Bool) throws {
-        let snapshotData = encodedSnapshot()
+    // NB: A problem with writing a file must not hide why the assertion fails, so add it to the message.
+    var problems = ""
 
-        if writeToDisk {
-            try snapshotData.write(to: snapshotFileUrl)
-        }
-
-        if isSwiftTesting {
-            recordSwiftTestingAttachment(
-                snapshotData,
-                named: snapshotFileUrl.lastPathComponent,
-                sourceLocation: caller.sourceLocation
+    // Returns whether the snapshot is the reference now.
+    @MainActor func recordReference() -> Bool {
+        do {
+            try FileManager.default.createDirectory(
+                at: reference.url.deletingLastPathComponent(), withIntermediateDirectories: true
             )
-        } else {
-            #if !os(Android) && !os(Linux) && !os(Windows)
-                if ProcessInfo.processInfo.environment.keys.contains("__XCODE_BUILT_PRODUCTS_DIR_PATHS") {
-                    XCTContext.runActivity(named: "Attached Recorded Snapshot") { activity in
-                        if writeToDisk {
-                            // Snapshot was written to disk. Create attachment from file
-                            let attachment = XCTAttachment(contentsOfFile: snapshotFileUrl)
-                            activity.add(attachment)
-                        } else {
-                            // Snapshot was not written to disk. Create attachment from data and path extension
-                            let typeIdentifier = reference.pathExtension.flatMap(
-                                uniformTypeIdentifier(fromExtension:)
-                            )
-
-                            let attachment = XCTAttachment(
-                                uniformTypeIdentifier: typeIdentifier,
-                                name: snapshotFileUrl.lastPathComponent,
-                                payload: snapshotData
-                            )
-
-                            activity.add(attachment)
-                        }
-                    }
-                }
-            #endif
+            try encodedSnapshot().write(to: reference.url)
+            return true
+        } catch {
+            problems += "\n\nThe snapshot could not be recorded: \(failureMessage(for: error))"
+            return false
         }
     }
 
-    @MainActor func recordArtifact() throws -> URL {
-        let artifactsUrl = snapshotArtifactsDirectory(explicitArtifactsDirectory)
-        let fileName = URL(fileURLWithPath: "\(caller.filePath)").deletingPathExtension().lastPathComponent
-        let artifactsSubUrl = artifactsUrl.appendingPathComponent(fileName)
-        try fileManager.createDirectory(
-            at: artifactsSubUrl,
-            withIntermediateDirectories: true
-        )
-        let failedSnapshotFileUrl = artifactsSubUrl.appendingPathComponent(
-            snapshotFileUrl.lastPathComponent
-        )
-        try encodedSnapshot().write(to: failedSnapshotFileUrl)
-        return failedSnapshotFileUrl
-    }
-
-    @MainActor func recordMissingSnapshot() throws -> String {
-        if record == .never {
-            try recordSnapshot(writeToDisk: false)
-            if explicitArtifactsDirectory != nil {
-                _ = try recordArtifact()
+    @MainActor func saveArtifact() -> URL? {
+        let url = reference.artifactURL(in: snapshotArtifactsDirectory(explicitArtifactsDirectory), caller: caller)
+        do {
+            guard !SnapshotClaim.isClaimed(url) else {
+                throw SnapshotError("'\(url.path)' is the reference of another snapshot.")
             }
-
-            return """
-            No reference was found on disk. New snapshot was not recorded because recording is disabled
-            """
-        } else if explicitArtifactsDirectory != nil {
-            try recordSnapshot(writeToDisk: false)
-            _ = try recordArtifact()
-
-            return """
-            No reference was found on disk. Snapshot was not recorded because an artifacts directory is configured.
-            """
-        } else {
-            try recordSnapshot(writeToDisk: true)
-
-            return """
-            No reference was found on disk. Automatically recorded snapshot: …
-
-            open "\(snapshotFileUrl.absoluteString)"
-
-            Re-run "\(testName)" to assert against the newly-recorded snapshot.\(hint)
-            """
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            try encodedSnapshot().write(to: url)
+            return url
+        } catch {
+            problems += "\n\nThe new snapshot could not be saved: \(failureMessage(for: error))"
+            return nil
         }
     }
 
-    let hasReference = fileManager.fileExists(atPath: snapshotFileUrl.path)
-    if !hasReference, let recordingProblem = reference.recordingProblem {
-        try recordSnapshot(writeToDisk: false)
-        if explicitArtifactsDirectory != nil {
-            _ = try recordArtifact()
+    let hasReference = FileManager.default.fileExists(atPath: reference.url.path)
+    let recordingProblem = hasReference ? nil : reference.recordingProblem
+
+    if record == .all, recordingProblem == nil {
+        let isRecorded = recordReference()
+        attachSnapshot(encodedSnapshot(), of: reference, caller: caller)
+        guard isRecorded else {
+            return "Record mode is on.\(problems)"
         }
-
-        return """
-        No reference was found on disk: \(snapshotFileUrl.path)
-
-        The new snapshot was not recorded. \(recordingProblem)
-        """
-    }
-
-    if record == .all {
-        try recordSnapshot(writeToDisk: true)
-
         return """
         Record mode is on. Automatically recorded snapshot: …
 
-        open "\(snapshotFileUrl.absoluteString)"
+        open "\(reference.url.absoluteString)"
 
         Turn record mode off and re-run "\(testName)" to assert against the newly-recorded snapshot\(hint)
         """
     }
 
     guard hasReference else {
-        return try recordMissingSnapshot()
-    }
-
-    let referenceFileUrl = snapshotFileUrl
-    _ = globalState.withLock { $0.accessedSnapshotPaths.insert(referenceFileUrl) }
-    let data = try Data(contentsOf: referenceFileUrl)
-    guard let referenceValue = diffing.fromDataOptional(data) else {
-        return "Failed to serialize \(snapshotFileUrl) as \(Format.self)"
-    }
-
-    #if os(iOS) || os(tvOS)
-        // If the image generation fails for the diffable part and the reference was empty, use the reference
-        if let localDiff = diffable as? UIImage,
-           let refImage = referenceValue as? UIImage,
-           localDiff.size == .zero, refImage.size == .zero {
-            diffable = referenceValue
+        let isRecorded = record != .never && recordingProblem == nil && explicitArtifactsDirectory == nil
+            && recordReference()
+        attachSnapshot(encodedSnapshot(), of: reference, caller: caller)
+        if explicitArtifactsDirectory != nil {
+            _ = saveArtifact()
         }
-    #endif
 
-    guard let (failure, attachments) = diffing.diffV2(referenceValue, diffable) else {
-        return nil
+        if let recordingProblem {
+            return """
+            No reference was found on disk: \(reference.url.path)
+
+            The new snapshot was not recorded. \(recordingProblem)\(problems)
+            """
+        } else if record == .never {
+            return """
+            No reference was found on disk. New snapshot was not recorded because recording is disabled\(problems)
+            """
+        } else if explicitArtifactsDirectory != nil {
+            return """
+            No reference was found on disk. Snapshot was not recorded because an artifacts directory is configured.\(problems)
+            """
+        } else if isRecorded {
+            return """
+            No reference was found on disk. Automatically recorded snapshot: …
+
+            open "\(reference.url.absoluteString)"
+
+            Re-run "\(testName)" to assert against the newly-recorded snapshot.\(hint)
+            """
+        } else {
+            return "No reference was found on disk.\(problems)"
+        }
     }
 
-    let failedSnapshotFileUrl = try recordArtifact()
+    let referenceFileUrl = reference.url
+    _ = globalState.withLock { $0.accessedSnapshotPaths.insert(referenceFileUrl) }
 
-    recordFailureAttachments(attachments, caller: caller)
+    var headline: String
+    let difference: String
+    switch Result(catching: { try Data(contentsOf: referenceFileUrl) }).map(diffing.fromDataOptional) {
+        case let .success(referenceValue?):
+            #if os(iOS) || os(tvOS)
+                // If the image generation fails for the diffable part and the reference was empty, use the reference
+                if let localDiff = diffable as? UIImage,
+                   let refImage = referenceValue as? UIImage,
+                   localDiff.size == .zero, refImage.size == .zero {
+                    diffable = referenceValue
+                }
+            #endif
 
-    let diffMessage = (SnapshotTestingConfiguration.current?.diffTool ?? _diffTool)(
-        currentFilePath: snapshotFileUrl.path,
-        failedFilePath: failedSnapshotFileUrl.path
-    )
-
-    var failureMessage = switch reference.name {
-        case let .named(name):
-            "Snapshot \"\(name)\" does not match reference."
-        case let .preview(preview):
-            "Snapshot \"\(preview.name)\" does not match reference."
-        case .unnamed:
-            "Snapshot does not match reference."
+            guard let (failure, attachments) = diffing.diffV2(referenceValue, diffable) else {
+                return nil
+            }
+            recordFailureAttachments(attachments, caller: caller)
+            difference = "\n\n\(failure.trimmingCharacters(in: .whitespacesAndNewlines))\(hint)"
+            headline = switch reference.name {
+                case let .named(name):
+                    "Snapshot \"\(name)\" does not match reference."
+                case let .preview(preview):
+                    "Snapshot \"\(preview.name)\" does not match reference."
+                case .unnamed:
+                    "Snapshot does not match reference."
+            }
+        case .success(nil):
+            headline = "Failed to serialize \(reference.url) as \(Format.self)."
+            difference = ""
+        case let .failure(error):
+            headline = "The reference could not be read: \(failureMessage(for: error))"
+            difference = ""
     }
+
+    let artifact = saveArtifact()
+    let diffMessage = artifact.map {
+        "\n\n" + (SnapshotTestingConfiguration.current?.diffTool ?? _diffTool)(
+            currentFilePath: reference.url.path,
+            failedFilePath: $0.path
+        )
+    } ?? "\n\nReference: \(reference.url.path)"
 
     if record == .failed {
-        let shouldWriteReference = explicitArtifactsDirectory == nil
-        try recordSnapshot(writeToDisk: shouldWriteReference)
-        if shouldWriteReference {
-            failureMessage += " A new snapshot was automatically recorded."
+        if explicitArtifactsDirectory == nil, recordReference() {
+            headline += " A new snapshot was automatically recorded."
         }
+        attachSnapshot(encodedSnapshot(), of: reference, caller: caller)
     }
 
-    return """
-    \(failureMessage)
-
-    \(diffMessage)
-
-    \(failure.trimmingCharacters(in: .whitespacesAndNewlines))\(hint)
-    """
+    return headline + diffMessage + difference + problems
 }
 
 // NB: `localizedDescription` hides the details of errors that do not conform to `LocalizedError`.
 private func failureMessage(for error: any Error) -> String {
     (error as? any LocalizedError)?.errorDescription ?? "Threw error: \(error)"
+}
+
+/// Attaches a new snapshot to the test results.
+@MainActor private func attachSnapshot(_ data: Data, of reference: SnapshotReference, caller: SnapshotCaller) {
+    if isSwiftTesting {
+        recordSwiftTestingAttachment(data, named: reference.url.lastPathComponent, sourceLocation: caller.sourceLocation)
+    } else {
+        #if !os(Android) && !os(Linux) && !os(Windows)
+            addXCTAttachments([.data(data, name: reference.url.lastPathComponent)], named: "Attached Recorded Snapshot")
+        #endif
+    }
 }
 
 @MainActor private func recordFailureAttachments(
@@ -1065,29 +1043,23 @@ private func failureMessage(for error: any Error) -> String {
         }
     } else {
         #if !os(Linux) && !os(Android) && !os(Windows)
-            guard ProcessInfo.processInfo.environment.keys.contains("__XCODE_BUILT_PRODUCTS_DIR_PATHS") else {
-                return
-            }
-            XCTContext.runActivity(named: "Attached Failure Diff") { activity in
-                for item in attachments {
-                    switch item {
-                        case let .xcTest(attachment):
-                            activity.add(attachment)
-                        case let .data(data, name):
-                            let attachment = XCTAttachment(
-                                uniformTypeIdentifier: uniformTypeIdentifier(
-                                    fromExtension: (name as NSString).pathExtension
-                                ),
-                                name: name,
-                                payload: data
-                            )
-                            activity.add(attachment)
-                    }
-                }
-            }
+            addXCTAttachments(attachments, named: "Attached Failure Diff")
         #endif
     }
 }
+
+#if !os(Linux) && !os(Android) && !os(Windows)
+    @MainActor private func addXCTAttachments(_ attachments: [DiffAttachment], named name: String) {
+        guard ProcessInfo.processInfo.environment.keys.contains("__XCODE_BUILT_PRODUCTS_DIR_PATHS") else {
+            return
+        }
+        XCTContext.runActivity(named: name) { activity in
+            for attachment in attachments {
+                activity.add(attachment.xcTestAttachment)
+            }
+        }
+    }
+#endif
 
 func sanitizePathComponent(_ string: String) -> String {
     string
