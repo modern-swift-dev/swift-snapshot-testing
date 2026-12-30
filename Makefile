@@ -24,8 +24,8 @@ format:
 test-linux:
 	docker run \
 		--rm \
-		-v "$(PWD):$(PWD)" \
-		-w "$(PWD)" \
+		-v "$(CURDIR):$(CURDIR)" \
+		-w "$(CURDIR)" \
 		swift:6.4 \
 		bash -c 'swift test'
 

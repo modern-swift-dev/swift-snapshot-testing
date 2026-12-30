@@ -1930,30 +1930,6 @@ final class SnapshotTestingTests: BaseTestCase {
         #endif
     }
 
-    func testPreparedViewUsesKeyWindowScene() async throws {
-        #if os(iOS)
-            guard let keyWindow = UIApplication.shared.connectedScenes
-                .compactMap({ $0 as? UIWindowScene })
-                .filter({ $0.activationState == .foregroundActive })
-                .flatMap(\.windows)
-                .first(where: \.isKeyWindow) else {
-                throw XCTSkip("No active key window scene")
-            }
-
-            let viewController = UIViewController()
-            let dispose = try prepareView(
-                config: .init(),
-                drawHierarchyInKeyWindow: false,
-                traits: .init(),
-                view: viewController.view,
-                viewController: viewController
-            )
-            defer { dispose() }
-
-            XCTAssertTrue(viewController.view.window?.windowScene === keyWindow.windowScene)
-        #endif
-    }
-
     func testPreparedViewPreservesDirectionalLayoutMargins() async {
         #if os(iOS)
             final class ViewController: UIViewController {
@@ -2147,8 +2123,10 @@ final class SnapshotTestingTests: BaseTestCase {
                     guard settlesAfterAppearing else {
                         return
                     }
-                    DispatchQueue.main.async { [weak self] in
-                        self?.view.backgroundColor = .blue
+                    // NB: The run loop performs this before any timer, such as that of the settling delay,
+                    //     even if both are due. The main queue doesn't guarantee an order.
+                    RunLoop.main.perform { [weak self] in
+                        MainActor.assumeIsolated { self?.view.backgroundColor = .blue }
                     }
                 }
             }
@@ -2674,8 +2652,9 @@ final class SnapshotTestingTests: BaseTestCase {
 
         var body: some SwiftUI.View {
             color.onAppear {
-                DispatchQueue.main.async {
-                    color = .blue
+                // NB: Not on the main queue, for the same reason as in `testUIViewControllerSettlingDelay`.
+                RunLoop.main.perform {
+                    MainActor.assumeIsolated { color = .blue }
                 }
             }
         }

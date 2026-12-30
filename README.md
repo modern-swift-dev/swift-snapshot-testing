@@ -360,8 +360,9 @@ guides, examples, release notes, and API documentation for
 [SnapshotTesting](https://modern-swift-dev.github.io/docs/swift-snapshot-testing/api/snapshottesting/documentation/snapshottesting/),
 [SnapshotPreviews](https://modern-swift-dev.github.io/docs/swift-snapshot-testing/api/snapshotpreviews/documentation/snapshotpreviews/),
 [InlineSnapshotTesting](https://modern-swift-dev.github.io/docs/swift-snapshot-testing/api/inlinesnapshottesting/documentation/inlinesnapshottesting/),
+[ModernCustomDump](https://modern-swift-dev.github.io/docs/swift-snapshot-testing/api/moderncustomdump/documentation/moderncustomdump/),
 and
-[ModernCustomDump](https://modern-swift-dev.github.io/docs/swift-snapshot-testing/api/moderncustomdump/documentation/moderncustomdump/).
+[SnapshotTestingCustomDump](https://modern-swift-dev.github.io/docs/swift-snapshot-testing/api/snapshottestingcustomdump/documentation/snapshottestingcustomdump/).
 
 ## Requirements
 
@@ -405,7 +406,7 @@ If you want to use SnapshotTesting in any other project that uses
 dependencies: [
   .package(
     url: "https://github.com/modern-swift-dev/swift-snapshot-testing",
-    branch: "main"
+    from: "3.2.0"
   ),
 ]
 ```
@@ -445,6 +446,11 @@ targets: [
   ),
 ]
 ```
+
+The package has one trait, `FoundationNetworking`, which is enabled by default. It only matters for
+`ModernCustomDump` on Linux: without the trait, the module doesn't import `FoundationNetworking`, and
+has no special format for `NSURLRequest` and `URLRequest.NetworkServiceType`. `SnapshotTesting` always
+imports `FoundationNetworking` on Linux, for its `URLRequest` strategies.
 
 ### Inline snapshots
 

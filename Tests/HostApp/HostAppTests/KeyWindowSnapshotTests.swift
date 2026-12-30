@@ -36,6 +36,23 @@ import XCTest
         #expect(window.frame == window.screen.bounds)
     }
 
+    @Test func `view outside of key window uses key window scene`() throws {
+        let keyWindow = try #require(keyWindow())
+        let keyWindowScene = try #require(keyWindow.windowScene)
+        let viewController = UIViewController()
+        var window: UIWindow?
+        let strategy = Snapshotting<UIViewController, UIImage>.image(
+            size: CGSize(width: 10, height: 10),
+            prepare: { window = viewController.view.window }
+        )
+
+        strategy.snapshot(viewController).run { _ in }
+
+        let snapshotWindow = try #require(window)
+        #expect(snapshotWindow !== keyWindow)
+        #expect(snapshotWindow.windowScene === keyWindowScene)
+    }
+
     @Test func `settling delay completes in synchronous test`() {
         let strategy = Snapshotting<NavigationScreen, UIImage>.image(
             drawHierarchyInKeyWindow: true,

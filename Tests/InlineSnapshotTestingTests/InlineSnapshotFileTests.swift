@@ -327,13 +327,10 @@
                     }
                 }
                 #expect(messages.count == 5)
-                let timeoutError = #expect(throws: SnapshotTimeoutError.self) {
-                    try takeSnapshot(of: (), as: neverCompletes, timeout: 0.01)
-                }
                 for (message, prefix) in zip(messages, [
                     "Custom mismatch\n\n  @@",
                     "Custom error\n\nThrew error: ValueError()",
-                    "Custom timeout\n\n" + (timeoutError?.localizedDescription ?? ""),
+                    "Custom timeout\n\nExceeded timeout of 0.01 seconds waiting for snapshot.",
                     "Custom a\n\nAutomatically recorded",
                     "Custom b\n\nNo snapshot was recorded, because"
                 ]) {

@@ -38,11 +38,12 @@ struct SnapshotError: LocalizedError, CustomStringConvertible {
             actor to finish, use 'assertSnapshotAsync' instead.
             """
         }
+        let busySeconds = String(format: "%.1f", busyTime)
         // NB: Every step ends a little late, so only mention more than that.
-        if busyTime >= timeout / 2 {
+        if busyTime >= timeout / 2, busySeconds != "0.0" {
             description += """
             \n
-            Other work kept the main actor busy for another \(String(format: "%.1f", busyTime)) seconds, which \
+            Other work kept the main actor busy for another \(busySeconds) seconds, which \
             don't count towards the timeout. Tests that run at the same time can slow the snapshot down.
             """
         }

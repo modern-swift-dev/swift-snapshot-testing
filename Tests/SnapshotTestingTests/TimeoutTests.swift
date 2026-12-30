@@ -53,6 +53,13 @@
                 #expect(failure?.contains("kept the main actor busy") == true)
             }
 
+            @Test func `timeout message mentions no busy time that rounds to zero`() {
+                let failure = verifySnapshot(of: (), as: strategy { _ in }, named: "a", options: options(timeout: 0))
+
+                #expect(failure?.hasPrefix("Exceeded timeout of 0.0 seconds") == true)
+                #expect(failure?.contains("another 0.0 seconds") == false)
+            }
+
             @Test func `synchronous timeout message mentions the blocked main actor`() {
                 let strategy = strategy { callback in
                     Task { @MainActor in callback("never runs in time") }
