@@ -86,7 +86,7 @@
         /// ```
         static var recursiveDescription: Snapshotting {
             SimplySnapshotting.lines.throwingPullback { view in
-                let description = view.perform(Selector(("_subtreeDescription"))).retain().takeUnretainedValue()
+                let description = view.perform(Selector(("_subtreeDescription"))).takeUnretainedValue()
                 guard let description = description as? String else {
                     throw SnapshotError("Expected _subtreeDescription to return a string.")
                 }

@@ -17,12 +17,14 @@
         ) -> Snapshotting {
             SimplySnapshotting.image(
                 options: options, scale: scale
-            ).pullback { path in
-                let bounds = path.bounds
-                let format = UIGraphicsImageRendererFormat.preferred()
-                format.scale = scale
-                return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
-                    path.fill()
+            ).throwingPullback { path in
+                let bounds = path.isEmpty ? .zero : path.bounds
+                return try RenderedValue.path.image(size: bounds.size) {
+                    let format = UIGraphicsImageRendererFormat.preferred()
+                    format.scale = scale
+                    return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+                        path.fill()
+                    }
                 }
             }
         }

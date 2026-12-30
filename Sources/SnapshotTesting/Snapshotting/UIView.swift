@@ -113,7 +113,7 @@
                     viewController: .init()
                 )
                 defer { dispose() }
-                let description = view.perform(Selector(("recursiveDescription"))).retain().takeUnretainedValue()
+                let description = view.perform(Selector(("recursiveDescription"))).takeUnretainedValue()
                 guard let description = description as? String else {
                     throw SnapshotError("Expected recursiveDescription to return a string.")
                 }

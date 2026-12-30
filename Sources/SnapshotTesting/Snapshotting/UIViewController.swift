@@ -189,7 +189,7 @@
                     viewController: viewController
                 )
                 defer { dispose() }
-                let hierarchy = viewController.perform(Selector(("_printHierarchy"))).retain().takeUnretainedValue()
+                let hierarchy = viewController.perform(Selector(("_printHierarchy"))).takeUnretainedValue()
                 guard let hierarchy = hierarchy as? String else {
                     throw SnapshotError("Expected _printHierarchy to return a string.")
                 }
@@ -227,8 +227,7 @@
                     viewController: viewController
                 )
                 defer { dispose() }
-                let description = viewController.view.perform(Selector(("recursiveDescription"))).retain()
-                    .takeUnretainedValue()
+                let description = viewController.view.perform(Selector(("recursiveDescription"))).takeUnretainedValue()
                 guard let description = description as? String else {
                     throw SnapshotError("Expected recursiveDescription to return a string.")
                 }
