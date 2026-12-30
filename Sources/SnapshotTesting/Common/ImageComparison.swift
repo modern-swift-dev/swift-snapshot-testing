@@ -1,14 +1,346 @@
-#if os(iOS) || os(tvOS) || os(macOS)
+#if os(iOS) || os(tvOS) || os(watchOS) || os(macOS)
     import Accelerate
     import CoreGraphics
+    import Foundation
+
+    /// Compares two images of the same size.
+    ///
+    /// - Parameter reloadedNew: Returns the new image after encoding it as PNG and decoding it again.
+    ///   This changes some translucent pixels, just like it changed them in the reference.
+    /// - Returns: A failure message, or `nil` if the images match.
+    func compare(
+        _ old: CGImage,
+        _ new: CGImage,
+        reloadedNew: () -> CGImage?,
+        precision: Float,
+        perceptualPrecision: Float
+    ) -> String? {
+        var space = ComparisonColorSpace(old, new)
+        if let oldContext = context(for: old, in: space.colorSpace),
+           let newContext = context(for: new, in: space.colorSpace),
+           hasSamePixels(oldContext, newContext) {
+            return nil
+        }
+        guard let new = reloadedNew() else {
+            return "Newly-taken snapshot's data could not be loaded."
+        }
+        if space.tolerance != 0 {
+            space = ComparisonColorSpace(old, new)
+        }
+        guard let oldContext = context(for: old, in: space.colorSpace) else {
+            return "Reference image's data could not be loaded."
+        }
+        guard let newContext = context(for: new, in: space.colorSpace) else {
+            return "Newly-taken snapshot's data could not be loaded."
+        }
+        if hasSamePixels(oldContext, newContext) {
+            return nil
+        }
+        #if !os(watchOS)
+            if perceptualPrecision < 1 {
+                let perceptualSpace = PerceptualColorSpace(space.colorSpace)
+                let isAlreadyConverted = space.colorSpace == perceptualSpace.colorSpace
+                guard let oldContext = isAlreadyConverted ? oldContext : context(for: old, in: perceptualSpace.colorSpace),
+                      let newContext = isAlreadyConverted ? newContext : context(for: new, in: perceptualSpace.colorSpace) else {
+                    return "Image data could not be normalized."
+                }
+                return perceptuallyCompare(
+                    oldContext,
+                    newContext,
+                    in: perceptualSpace,
+                    tolerance: space.tolerance,
+                    pixelPrecision: precision,
+                    perceptualPrecision: perceptualPrecision
+                )
+            }
+        #endif
+        if precision >= 1, space.tolerance == 0 {
+            return "Newly-taken snapshot does not match reference."
+        }
+        let componentCount = oldContext.width * oldContext.height * 4
+        let differentCount = differentComponentCount(oldContext, newContext, tolerance: space.tolerance)
+        if precision >= 1 {
+            return differentCount == 0 ? nil : "Newly-taken snapshot does not match reference."
+        }
+        if differentCount > Int((1 - precision) * Float(componentCount)) {
+            let actualPrecision = 1 - Float(differentCount) / Float(componentCount)
+            return "Actual image precision \(actualPrecision) is less than required \(precision)"
+        }
+        return nil
+    }
+
+    /// The color space that the pixels of two images are converted to before they are compared.
+    struct ComparisonColorSpace {
+        let colorSpace: CGColorSpace
+        /// The largest difference between two 8-bit components of the same color.
+        let tolerance: Int
+
+        /// Images are compared exactly in the color space of one of them if the other one keeps all of its
+        /// components there. Any other conversion can round different colors to the same value.
+        ///
+        /// Otherwise the images are compared in Display P3. Each image was rounded to the 8-bit
+        /// components of its own color space, so the components of the same color can differ by 1.
+        init(_ old: CGImage, _ new: CGImage) {
+            let oldColorSpace = Self.colorSpace(of: old)
+            let newColorSpace = Self.colorSpace(of: new)
+            if Self.converts(newColorSpace, exactlyTo: oldColorSpace) {
+                colorSpace = oldColorSpace
+                tolerance = 0
+            } else if Self.converts(oldColorSpace, exactlyTo: newColorSpace) {
+                colorSpace = newColorSpace
+                tolerance = 0
+            } else {
+                colorSpace = .named(CGColorSpace.displayP3)
+                tolerance = oldColorSpace == newColorSpace ? 0 : 1
+            }
+        }
+
+        private static func colorSpace(of image: CGImage) -> CGColorSpace {
+            let colorSpace = image.colorSpace.map { $0.baseColorSpace ?? $0 }
+            // NB: PNG files have no device color space. It is saved as sRGB.
+            guard let colorSpace, colorSpace != CGColorSpaceCreateDeviceRGB() else {
+                return .named(CGColorSpace.sRGB)
+            }
+            return colorSpace
+        }
+
+        /// Returns whether 8-bit components stay the same in another color space. They do for gray in sRGB
+        /// and Display P3, and for the profiles that PNG files replace with an equivalent one, such as the
+        /// ones of many displays.
+        private static func converts(_ source: CGColorSpace, exactlyTo destination: CGColorSpace) -> Bool {
+            guard destination.model == .rgb, destination.supportsOutput,
+                  !CGColorSpaceUsesExtendedRange(destination), !CGColorSpaceUsesExtendedRange(source) else {
+                return false
+            }
+            if source == destination {
+                return true
+            }
+            let samples: ColorSamples
+            switch source.model {
+                case .rgb: samples = .rgb
+                case .monochrome: samples = .gray
+                default: return false
+            }
+            return samples.keepComponents(from: source, to: destination)
+        }
+    }
+
+    /// Opaque colors that show whether a conversion between two color spaces changes components.
+    private struct ColorSamples {
+        /// The components of every color in the source color space.
+        let components: [UInt8]
+        let componentsPerColor: Int
+        /// The RGBA components of every color.
+        let pixels: [UInt8]
+
+        static let gray = ColorSamples(
+            components: Array(0 ... 255),
+            componentsPerColor: 1,
+            pixels: (0 ... 255).flatMap { [$0, $0, $0, 255] }
+        )
+
+        static let rgb: ColorSamples = {
+            let levels = Array(stride(from: UInt8(0), through: 255, by: 17))
+            let pixels: [UInt8] = levels.flatMap { red -> [UInt8] in
+                levels.flatMap { green -> [UInt8] in
+                    levels.flatMap { blue -> [UInt8] in [red, green, blue, 255] }
+                }
+            }
+            return ColorSamples(components: pixels, componentsPerColor: 4, pixels: pixels)
+        }()
+
+        func keepComponents(from source: CGColorSpace, to destination: CGColorSpace) -> Bool {
+            let alphaInfo: CGImageAlphaInfo = componentsPerColor == 1 ? .none : .noneSkipLast
+            guard let provider = CGDataProvider(data: Data(components) as CFData),
+                  let image = CGImage(
+                      width: pixels.count / 4,
+                      height: 1,
+                      bitsPerComponent: 8,
+                      bitsPerPixel: componentsPerColor * 8,
+                      bytesPerRow: components.count,
+                      space: source,
+                      bitmapInfo: CGBitmapInfo(rawValue: alphaInfo.rawValue),
+                      provider: provider,
+                      decode: nil,
+                      shouldInterpolate: false,
+                      intent: .defaultIntent
+                  ),
+                  let context = context(for: image, in: destination),
+                  let data = context.data else {
+                return false
+            }
+            return withExtendedLifetime(context) { memcmp(data, pixels, pixels.count) == 0 }
+        }
+    }
+
+    extension CGColorSpace {
+        static func named(_ name: CFString) -> CGColorSpace {
+            guard let colorSpace = CGColorSpace(name: name) else {
+                preconditionFailure("The system does not have the color space \(name).")
+            }
+            return colorSpace
+        }
+    }
+
+    /// Draws an image into a context with 8-bit premultiplied RGBA components and no padding between rows.
+    func context(for image: CGImage, in colorSpace: CGColorSpace) -> CGContext? {
+        let context = CGContext(
+            data: nil,
+            width: image.width,
+            height: image.height,
+            bitsPerComponent: 8,
+            bytesPerRow: image.width * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+        context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context
+    }
+
+    /// Converts an extended-range image to 16-bit Display P3. Encoding it as PNG clips its colors to sRGB.
+    func pngEncodableImage(_ image: CGImage) -> CGImage {
+        guard let colorSpace = image.colorSpace,
+              CGColorSpaceUsesExtendedRange(colorSpace),
+              let context = CGContext(
+                  data: nil,
+                  width: image.width,
+                  height: image.height,
+                  bitsPerComponent: 16,
+                  bytesPerRow: 0,
+                  space: .named(CGColorSpace.displayP3),
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else {
+            return image
+        }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context.makeImage() ?? image
+    }
+
+    /// Returns the largest difference between two components of every pixel. Differences up to
+    /// `tolerance` count as 0, except for the ones of alpha.
+    private func largestDifferences(
+        _ old: UnsafePointer<UInt8>, _ new: UnsafePointer<UInt8>, count: Int, tolerance: Int
+    ) -> [Float] {
+        let oldComponents: [Float] = array(count: count * 4) {
+            vDSP_vfltu8(old, 1, $0, 1, vDSP_Length(count * 4))
+        }
+        let newComponents: [Float] = array(count: count * 4) {
+            vDSP_vfltu8(new, 1, $0, 1, vDSP_Length(count * 4))
+        }
+        let differences = vDSP.subtract(oldComponents, newComponents)
+        return array(count: count) { result in
+            differences.withUnsafeBufferPointer { buffer in
+                guard let red = buffer.baseAddress else {
+                    return
+                }
+                var minimum = Float(tolerance) + 0.5
+                vDSP_vmaxmg(red, 4, red + 1, 4, result, 1, vDSP_Length(count))
+                vDSP_vmaxmg(red + 2, 4, result, 1, result, 1, vDSP_Length(count))
+                vDSP_vthres(result, 1, &minimum, result, 1, vDSP_Length(count))
+                vDSP_vmaxmg(red + 3, 4, result, 1, result, 1, vDSP_Length(count))
+            }
+        }
+    }
+
+    private func hasSamePixels(_ old: CGContext, _ new: CGContext) -> Bool {
+        guard let oldData = old.data, let newData = new.data else {
+            return false
+        }
+        return memcmp(oldData, newData, old.height * old.bytesPerRow) == 0
+    }
+
+    /// Counts the 8-bit components that differ by more than `tolerance`, or at all for alpha.
+    private func differentComponentCount(_ old: CGContext, _ new: CGContext, tolerance: Int) -> Int {
+        let pixelCount = old.width * old.height
+        guard let oldBytes = old.data?.assumingMemoryBound(to: UInt8.self),
+              let newBytes = new.data?.assumingMemoryBound(to: UInt8.self) else {
+            return pixelCount * 4
+        }
+        return withExtendedLifetime((old, new)) {
+            var count = 0
+            // NB: We are purposely using a verbose 'while' loop over raw pointers instead of a 'for in'
+            //     loop over arrays. When the compiler doesn't have optimizations enabled, like in test
+            //     targets, this is significantly faster for iterating through the elements of a memory
+            //     buffer. Details can be found in [SR-6983](https://github.com/apple/swift/issues/49531)
+            var index = 0
+            while index < pixelCount * 4 {
+                defer { index += 1 }
+                let oldByte = oldBytes[index]
+                let newByte = newBytes[index]
+                if oldByte != newByte, index % 4 == 3 || abs(Int(oldByte) - Int(newByte)) > tolerance {
+                    count += 1
+                }
+            }
+            return count
+        }
+    }
+
+    /// Creates an array without filling it first, which is slow when this package is not optimized.
+    ///
+    /// - Parameter initialize: A closure that must set every element.
+    private func array<Element>(
+        count: Int, initialize: (UnsafeMutablePointer<Element>) -> Void
+    ) -> [Element] {
+        [Element](unsafeUninitializedCapacity: count) { buffer, initializedCount in
+            guard let start = buffer.baseAddress else {
+                return
+            }
+            initialize(start)
+            initializedCount = count
+        }
+    }
+#endif
+
+#if os(iOS) || os(tvOS) || os(macOS)
+    /// The color spaces that ``perceptuallyCompare(_:_:in:tolerance:pixelPrecision:perceptualPrecision:)`` supports.
+    /// They encode components with the same transfer function.
+    private enum PerceptualColorSpace {
+        case sRGB
+        case displayP3
+
+        init(_ colorSpace: CGColorSpace) {
+            self = colorSpace.name == CGColorSpace.sRGB ? .sRGB : .displayP3
+        }
+
+        var colorSpace: CGColorSpace {
+            switch self {
+                case .sRGB: .named(CGColorSpace.sRGB)
+                case .displayP3: .named(CGColorSpace.displayP3)
+            }
+        }
+
+        /// The transposed matrix from linear RGBA to CIE XYZ, relative to the D65 white point.
+        var xyzMatrix: [Float] {
+            switch self {
+                case .sRGB: [
+                        0.433950, 0.212673, 0.017757,
+                        0.376210, 0.715152, 0.109468,
+                        0.189840, 0.072175, 0.872775,
+                        0, 0, 0
+                    ]
+                case .displayP3: [
+                        0.511934, 0.228975, 0,
+                        0.279516, 0.691739, 0.041424,
+                        0.208550, 0.079287, 0.958576,
+                        0, 0, 0
+                    ]
+            }
+        }
+    }
 
     /// Compares the colors of two images of the same size.
     ///
-    /// Both contexts have 8-bit premultiplied RGBA components in sRGB, and no padding between rows.
+    /// Both contexts have 8-bit premultiplied RGBA components, and no padding between rows.
     ///
+    /// - Parameter tolerance: The largest difference between two components of the same color.
     /// - Returns: A failure message, or `nil` if enough pixels are similar.
-    func perceptuallyCompare(
-        _ old: CGContext, _ new: CGContext, pixelPrecision: Float, perceptualPrecision: Float
+    private func perceptuallyCompare(
+        _ old: CGContext,
+        _ new: CGContext,
+        in space: PerceptualColorSpace,
+        tolerance: Int,
+        pixelPrecision: Float,
+        perceptualPrecision: Float
     ) -> String? {
         guard let oldData = old.data, let newData = new.data else {
             return "Newly-taken snapshot's data could not be processed."
@@ -30,7 +362,20 @@
             guard memcmp(oldPixels, newPixels, count * 4) != 0 else {
                 return
             }
-            let differences = deltaE(oldPixels, newPixels, count: count)
+            var differences = deltaE(oldPixels, newPixels, count: count, in: space)
+            if tolerance > 0 {
+                // Is 0 for every pixel that is the same, and 1 for every other one.
+                let isDifferent = vDSP.clip(
+                    largestDifferences(
+                        oldPixels.assumingMemoryBound(to: UInt8.self),
+                        newPixels.assumingMemoryBound(to: UInt8.self),
+                        count: count,
+                        tolerance: tolerance
+                    ),
+                    to: 0 ... 1
+                )
+                differences = vDSP.multiply(differences, isDifferent)
+            }
             let maximumDeltaE = vDSP.maximum(differences)
             // Replaces every value above the threshold with 1, and every other value with -1.
             let signs = vDSP.limit(differences, limit: threshold.nextUp, withOutputConstant: 1)
@@ -59,18 +404,21 @@
     /// 0 means no difference, and 100 is the difference between black and white. Translucent colors
     /// are compared on black and on white, and the larger difference counts.
     private func deltaE(
-        _ old: UnsafeMutableRawPointer, _ new: UnsafeMutableRawPointer, count: Int
+        _ old: UnsafeMutableRawPointer,
+        _ new: UnsafeMutableRawPointer,
+        count: Int,
+        in space: PerceptualColorSpace
     ) -> [Float] {
         // NB: Premultiplied components are the color on black.
         let oldColors = linearColors(old, count: count)
         let newColors = linearColors(new, count: count)
-        let differencesOnBlack = deltaE94(labColors(oldColors), labColors(newColors))
+        let differencesOnBlack = deltaE94(labColors(oldColors, in: space), labColors(newColors, in: space))
         guard !isOpaque(oldColors) || !isOpaque(newColors) else {
             return differencesOnBlack
         }
         let differencesOnWhite = deltaE94(
-            labColors(linearColors(onWhite(old, count: count))),
-            labColors(linearColors(onWhite(new, count: count)))
+            labColors(linearColors(onWhite(old, count: count)), in: space),
+            labColors(linearColors(onWhite(new, count: count)), in: space)
         )
         return vDSP.maximum(differencesOnBlack, differencesOnWhite)
     }
@@ -90,7 +438,7 @@
         }
     }
 
-    /// The linear value of every 8-bit component of an sRGB color.
+    /// The linear value of every 8-bit component of an sRGB or Display P3 color.
     private let linearValues: [Float] = (0 ... 255).map { component in
         let value = Double(component) / 255
         return Float(value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4))
@@ -117,21 +465,6 @@
         }
     }
 
-    /// Creates an array without filling it first, which is slow when this package is not optimized.
-    ///
-    /// - Parameter initialize: A closure that must set every element.
-    private func array<Element>(
-        count: Int, initialize: (UnsafeMutablePointer<Element>) -> Void
-    ) -> [Element] {
-        [Element](unsafeUninitializedCapacity: count) { buffer, initializedCount in
-            guard let start = buffer.baseAddress else {
-                return
-            }
-            initialize(start)
-            initializedCount = count
-        }
-    }
-
     private func isOpaque(_ colors: [Float]) -> Bool {
         var minimumAlpha: Float = 1
         colors.withUnsafeBufferPointer { buffer in
@@ -143,20 +476,13 @@
         return minimumAlpha == 1
     }
 
-    /// Converts linear sRGB colors to CIELAB for the D65 white point, ignoring alpha.
+    /// Converts linear colors to CIELAB for the D65 white point, ignoring alpha.
     ///
     /// - Returns: The L* components of all pixels, then their a* and then their b* components.
-    private func labColors(_ colors: [Float]) -> [Float] {
+    private func labColors(_ colors: [Float], in space: PerceptualColorSpace) -> [Float] {
         let count = colors.count / 4
-        // The sRGB to XYZ matrix of IEC 61966-2-1, divided by its white point and transposed.
-        let xyzMatrix: [Float] = [
-            0.433950, 0.212673, 0.017757,
-            0.376210, 0.715152, 0.109468,
-            0.189840, 0.072175, 0.872775,
-            0, 0, 0
-        ]
         let xyz: [Float] = array(count: count * 3) {
-            vDSP_mmul(colors, 1, xyzMatrix, 1, $0, 1, vDSP_Length(count), 3, 4)
+            vDSP_mmul(colors, 1, space.xyzMatrix, 1, $0, 1, vDSP_Length(count), 3, 4)
         }
 
         // CIELAB uses the cube root above this limit, and its tangent below.

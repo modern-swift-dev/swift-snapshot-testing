@@ -95,7 +95,7 @@
                         image = renderedUp(image)
                     }
                 #endif
-                guard let data = image.pngData() ?? emptyImage().pngData() else {
+                guard let data = encodedPNGData(image) ?? emptyImage().pngData() else {
                     fatalError("Could not encode image as PNG.")
                 }
                 return data
@@ -123,7 +123,7 @@
                         var cachedNewPNGData: Data?
                         func newPNGData() -> Data? {
                             if cachedNewPNGData == nil {
-                                cachedNewPNGData = new.pngData()
+                                cachedNewPNGData = encodedPNGData(new)
                             }
                             return cachedNewPNGData
                         }
@@ -259,12 +259,22 @@
             }
             let format = UIGraphicsImageRendererFormat()
             format.scale = image.scale
-            format.preferredRange = .standard
+            let isWide = image.cgImage?.colorSpace?.isWideGamutRGB ?? false
+            format.preferredRange = isWide ? .extended : .standard
             return UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
                 image.draw(in: CGRect(origin: .zero, size: image.size))
             }
         }
     #endif
+
+    private func encodedPNGData(_ image: UIImage) -> Data? {
+        guard let cgImage = image.cgImage else {
+            return image.pngData()
+        }
+        return UIImage(
+            cgImage: pngEncodableImage(cgImage), scale: image.scale, orientation: image.imageOrientation
+        ).pngData()
+    }
 
     @MainActor private func opaqueImage(_ image: UIImage) throws -> UIImage {
         let cgImage: CGImage?
@@ -304,8 +314,6 @@
         return UIImage(cgImage: opaqueCGImage, scale: image.scale, orientation: image.imageOrientation)
     }
 
-    // remap snapshot & reference to same colorspace
-    private let imageContextColorSpace = CGColorSpace(name: CGColorSpace.sRGB)
     private let imageContextBitsPerComponent = 8
     private let imageContextBytesPerPixel = 4
 
@@ -328,78 +336,13 @@
         guard oldCgImage.width == newCgImage.width, oldCgImage.height == newCgImage.height else {
             return "Newly-taken snapshot@\(new.size) does not match reference@\(old.size)."
         }
-        let pixelCount = oldCgImage.width * oldCgImage.height
-        let byteCount = imageContextBytesPerPixel * pixelCount
-        guard let oldContext = context(for: oldCgImage),
-              let oldData = oldContext.data else {
-            return "Reference image's data could not be loaded."
-        }
-        if let newContext = context(for: newCgImage), let newData = newContext.data, memcmp(oldData, newData, byteCount) == 0 {
-            return nil
-        }
-        guard let pngData = newPNGData(),
-              let newerCgImage = UIImage(data: pngData)?.cgImage,
-              let newerContext = context(for: newerCgImage),
-              let newerData = newerContext.data else {
-            return "Newly-taken snapshot's data could not be loaded."
-        }
-        if memcmp(oldData, newerData, byteCount) == 0 {
-            return nil
-        }
-        if precision >= 1, perceptualPrecision >= 1 {
-            return "Newly-taken snapshot does not match reference."
-        }
-        #if !os(watchOS)
-            if perceptualPrecision < 1 {
-                return perceptuallyCompare(
-                    oldContext,
-                    newerContext,
-                    pixelPrecision: precision,
-                    perceptualPrecision: perceptualPrecision
-                )
-            }
-        #endif
-        let oldBytes = oldData.assumingMemoryBound(to: UInt8.self)
-        let newerBytes = newerData.assumingMemoryBound(to: UInt8.self)
-        let byteCountThreshold = Int((1 - precision) * Float(byteCount))
-        var differentByteCount = 0
-        // NB: We are purposely using a verbose 'while' loop over raw pointers instead of a 'for in'
-        //     loop over arrays. When the compiler doesn't have optimizations enabled, like in test
-        //     targets, this is significantly faster for iterating through the elements of a memory
-        //     buffer. Details can be found in [SR-6983](https://github.com/apple/swift/issues/49531)
-        var index = 0
-        withExtendedLifetime((oldContext, newerContext)) {
-            while index < byteCount {
-                defer { index += 1 }
-                if oldBytes[index] != newerBytes[index] {
-                    differentByteCount += 1
-                }
-            }
-        }
-        if differentByteCount > byteCountThreshold {
-            let actualPrecision = 1 - Float(differentByteCount) / Float(byteCount)
-            return "Actual image precision \(actualPrecision) is less than required \(precision)"
-        }
-        return nil
-    }
-
-    private func context(for cgImage: CGImage) -> CGContext? {
-        let bytesPerRow = cgImage.width * imageContextBytesPerPixel
-        guard let colorSpace = imageContextColorSpace,
-              let context = CGContext(
-                  data: nil,
-                  width: cgImage.width,
-                  height: cgImage.height,
-                  bitsPerComponent: imageContextBitsPerComponent,
-                  bytesPerRow: bytesPerRow,
-                  space: colorSpace,
-                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-              ) else {
-            return nil
-        }
-
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
-        return context
+        return compare(
+            oldCgImage,
+            newCgImage,
+            reloadedNew: { newPNGData().flatMap(UIImage.init(data:))?.cgImage },
+            precision: precision,
+            perceptualPrecision: perceptualPrecision
+        )
     }
 
     private func diff(_ old: UIImage, _ new: UIImage, newPNGData: Data?) -> UIImage {
@@ -448,10 +391,11 @@
         let height = oldCgImage.height
         let pixelCount = width * height
         let scale = old.scale
+        let colorSpace = ComparisonColorSpace(oldCgImage, newCgImage).colorSpace
 
-        guard let oldContext = context(for: oldCgImage),
+        guard let oldContext = context(for: oldCgImage, in: colorSpace),
               let oldData = oldContext.data,
-              let newContext = context(for: newCgImage),
+              let newContext = context(for: newCgImage, in: colorSpace),
               let newData = newContext.data else {
             return nil
         }

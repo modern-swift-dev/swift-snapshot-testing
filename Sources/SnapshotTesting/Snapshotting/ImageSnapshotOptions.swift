@@ -2,9 +2,17 @@
 public struct ImageSnapshotOptions: Sendable {
     /// The fraction of matching components required, from `0` to `1`.
     ///
-    /// Exact color comparison counts matching 8-bit RGBA components, including alpha.
-    /// When perceptual comparison is enabled, this instead counts pixels whose color difference
-    /// is within the perceptual threshold.
+    /// Exact color comparison counts matching 8-bit RGBA components, including alpha. When perceptual
+    /// comparison is enabled, this instead counts pixels whose color difference is within the
+    /// perceptual threshold.
+    ///
+    /// Images in the same color space are compared exactly, and so is a grayscale image with one in sRGB
+    /// or Display P3. Other images are compared in Display P3. The components of the same color can
+    /// differ by 1 there, so this difference counts as a match.
+    ///
+    /// Colors outside Display P3 are compared as the closest color inside it in three cases: the images
+    /// are in different color spaces, one of them has extended-range colors, or perceptual comparison is
+    /// enabled. The last one also applies to two images in the same color space, such as Rec. 2020.
     public var precision: Float
 
     #if !os(watchOS)

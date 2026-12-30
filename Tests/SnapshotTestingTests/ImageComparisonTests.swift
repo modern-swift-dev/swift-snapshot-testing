@@ -53,6 +53,172 @@
             }
         }
 
+        @MainActor func testDifferentDisplayP3ColorsDoNotMatch() throws {
+            let red = try image([255, 0, 0], in: CGColorSpace.displayP3)
+            XCTAssertNil(message(red, red, .init()))
+            XCTAssertNotNil(message(red, try image([250, 0, 0], in: CGColorSpace.displayP3), .init()))
+            XCTAssertNotNil(message(red, try image([254, 0, 0], in: CGColorSpace.displayP3), .init()))
+            XCTAssertNotNil(message(red, try image([254, 0, 0], in: CGColorSpace.displayP3), .init(precision: 0.99)))
+
+            for color: [CGFloat] in [[255, 0, 0], [0, 255, 0]] {
+                let displayP3 = try image(color, in: CGColorSpace.displayP3)
+                let sRGB = try image(color)
+                for options in [ImageSnapshotOptions(), .init(precision: 0.99), .init(perceptualPrecision: 0.98)] {
+                    XCTAssertNotNil(message(displayP3, sRGB, options), "\(color)")
+                    XCTAssertNotNil(message(sRGB, displayP3, options), "\(color)")
+                }
+            }
+        }
+
+        @MainActor func testSmallestColorDifferenceInOneColorSpaceIsDetected() throws {
+            for colorSpace in [CGColorSpace.sRGB, CGColorSpace.displayP3, CGColorSpace.itur_2020] {
+                let old = try image([0, 255, 0], in: colorSpace)
+                let new = try image([1, 255, 0], in: colorSpace)
+                XCTAssertNotNil(message(old, new, .init()), "\(colorSpace)")
+            }
+        }
+
+        /// PNG optimizers store an image without colors with one component per pixel.
+        @MainActor func testGrayscaleReferenceIsComparedExactly() throws {
+            func gradient(in colorSpaceName: CFString, brightenedBy difference: Int = 0) throws -> PlatformImage {
+                try drawnImage(in: colorSpaceName, width: 255, height: 1) { context in
+                    let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+                    for x in 0 ..< 255 {
+                        for component in 0 ..< 3 {
+                            bytes[x * 4 + component] = UInt8(x + difference)
+                        }
+                        bytes[x * 4 + 3] = 255
+                    }
+                }
+            }
+            let grayImage = try XCTUnwrap(CGImage(
+                width: 255,
+                height: 1,
+                bitsPerComponent: 8,
+                bitsPerPixel: 8,
+                bytesPerRow: 255,
+                space: XCTUnwrap(CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)),
+                bitmapInfo: [],
+                provider: XCTUnwrap(CGDataProvider(data: Data(0 ..< 255) as CFData)),
+                decode: nil,
+                shouldInterpolate: false,
+                intent: .defaultIntent
+            ))
+            let diffing = Diffing<PlatformImage>.image(options: .init())
+            let reference = diffing.fromData(diffing.toData(platformImage(grayImage)))
+            for colorSpace in [CGColorSpace.sRGB, CGColorSpace.displayP3] {
+                XCTAssertNil(message(reference, try gradient(in: colorSpace), .init()), "\(colorSpace)")
+                let brightened = try gradient(in: colorSpace, brightenedBy: 1)
+                for options in [ImageSnapshotOptions(), .init(precision: 0.5), .init(perceptualPrecision: 0.9999)] {
+                    XCTAssertNotNil(message(reference, brightened, options), "\(colorSpace), \(options)")
+                    XCTAssertNotNil(message(brightened, reference, options), "\(colorSpace), \(options)")
+                }
+            }
+        }
+
+        /// PNG files store some profiles, like the ones of many displays, as an equivalent one.
+        @MainActor func testMatchingImageIsNotEncoded() throws {
+            /// Noise takes long to encode, but not to compare.
+            func noise(changing changedComponent: Int? = nil) throws -> PlatformImage {
+                try drawnImage(in: CGColorSpace.adobeRGB1998, width: 1000, height: 1000) { context in
+                    let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+                    var value: UInt32 = 1
+                    for index in 0 ..< 4_000_000 {
+                        value = value &* 1_664_525 &+ 1_013_904_223
+                        bytes[index] = index % 4 == 3 ? 255 : UInt8(value >> 24)
+                    }
+                    if let changedComponent {
+                        bytes[changedComponent] ^= 1
+                    }
+                }
+            }
+            let image = try noise()
+            let diffing = Diffing<PlatformImage>.image(options: .init())
+            let reference = diffing.fromData(diffing.toData(image))
+            // The shortest processor time. Unlike the elapsed time, other processes hardly change it.
+            func processorTime(_ body: () -> Void) -> UInt64 {
+                (0 ..< 5).map { _ in
+                    let start = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
+                    autoreleasepool(invoking: body)
+                    return clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - start
+                }.min() ?? 0
+            }
+            // NB: The first comparison also decodes the reference.
+            XCTAssertNil(diffing.diffV2(reference, image)?.0)
+            let compared = processorTime { _ = diffing.diffV2(reference, image) }
+            let encoded = processorTime { _ = diffing.toData(image) }
+            XCTAssertLessThan(compared, encoded / 2)
+            XCTAssertNotNil(diffing.diffV2(reference, try noise(changing: 0)))
+        }
+
+        @MainActor func testSameColorsInTwoColorSpacesMatch() throws {
+            let levels: [CGFloat] = stride(from: 0, through: 255, by: 17).map { CGFloat($0) / 255 }
+            let colors: [[CGFloat]] = levels.flatMap { red in levels.flatMap { green in levels.map { blue in [red, green, blue, 1] } } }
+            func colorChart(in colorSpaceName: CFString) throws -> PlatformImage {
+                let sRGB = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+                return try drawnImage(in: colorSpaceName, width: colors.count, height: 1) { context in
+                    for (index, components) in colors.enumerated() {
+                        context.setFillColor(try XCTUnwrap(CGColor(colorSpace: sRGB, components: components)))
+                        context.fill(CGRect(x: index, y: 0, width: 1, height: 1))
+                    }
+                }
+            }
+            let sRGB = try colorChart(in: CGColorSpace.sRGB)
+            let displayP3 = try colorChart(in: CGColorSpace.displayP3)
+            for options in [
+                ImageSnapshotOptions(), .init(precision: 0.99), .init(perceptualPrecision: 0.98),
+                // A lower precision never rejects images that a higher one accepts.
+                .init(perceptualPrecision: 0.9999)
+            ] {
+                XCTAssertNil(message(sRGB, displayP3, options), "\(options)")
+                XCTAssertNil(message(displayP3, sRGB, options), "\(options)")
+            }
+        }
+
+        @MainActor func testExtendedRangeImagesKeepWideColors() throws {
+            let displayP3 = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+            func render(red: CGFloat, green: CGFloat, blue: CGFloat) throws -> CGImage {
+                let context = try XCTUnwrap(CGContext(
+                    data: nil,
+                    width: 4,
+                    height: 4,
+                    bitsPerComponent: 16,
+                    bytesPerRow: 0,
+                    space: XCTUnwrap(CGColorSpace(name: CGColorSpace.extendedSRGB)),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                        | CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+                ))
+                context.setFillColor(
+                    try XCTUnwrap(CGColor(colorSpace: displayP3, components: [red, green, blue, 1]))
+                )
+                context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+                return try XCTUnwrap(context.makeImage())
+            }
+            func assertWideColorsAreKept(
+                _ diffing: Diffing<PlatformImage>, _ platformImage: (CGImage) -> PlatformImage
+            ) throws {
+                let new = platformImage(try render(red: 1, green: 0, blue: 0))
+                let reference = diffing.fromData(diffing.toData(new))
+                XCTAssertNil(diffing.diffV2(reference, new)?.0)
+                let displayP3Red = try image([255, 0, 0], in: CGColorSpace.displayP3, width: 4, height: 4)
+                XCTAssertNil(diffing.diffV2(reference, displayP3Red)?.0)
+                // The closest sRGB color, and a slightly different color outside sRGB.
+                for (red, green, blue) in [(0.918, 0.2, 0.137), (0.98, 0, 0)] {
+                    XCTAssertNotNil(
+                        diffing.diffV2(reference, platformImage(try render(red: red, green: green, blue: blue)))
+                    )
+                }
+            }
+            #if os(macOS)
+                try assertWideColorsAreKept(.image) { NSImage(cgImage: $0, size: NSSize(width: 4, height: 4)) }
+            #else
+                try assertWideColorsAreKept(.image(scale: 1)) { UIImage(cgImage: $0) }
+                try assertWideColorsAreKept(.image(scale: 1, orientationComparison: .rendered)) {
+                    UIImage(cgImage: $0, scale: 1, orientation: .right)
+                }
+            #endif
+        }
+
         @MainActor func testMemoryStaysFlatOverManyComparisons() throws {
             let old = try image([255, 255, 255], width: 1000, height: 1000)
             let new = try image([255, 255, 255], width: 1000, height: 1000, changedPixels: 100)

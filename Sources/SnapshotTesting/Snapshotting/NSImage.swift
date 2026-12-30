@@ -147,7 +147,7 @@
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             return nil
         }
-        let rep = NSBitmapImageRep(cgImage: cgImage)
+        let rep = NSBitmapImageRep(cgImage: pngEncodableImage(cgImage))
         rep.size = image.size
         return rep.representation(using: .png, properties: [:])
     }
@@ -178,77 +178,15 @@
         guard oldCgImage.width == newCgImage.width, oldCgImage.height == newCgImage.height else {
             return "Newly-taken snapshot@\(new.size) does not match reference@\(old.size)."
         }
-        guard let oldContext = context(for: oldCgImage), let oldData = oldContext.data else {
-            return "Reference image's data could not be loaded."
-        }
-        guard let newContext = context(for: newCgImage), let newData = newContext.data else {
-            return "Newly-taken snapshot's data could not be loaded."
-        }
-        let byteCount = oldContext.height * oldContext.bytesPerRow
-        if memcmp(oldData, newData, byteCount) == 0 {
-            return nil
-        }
-        guard let pngData = newPNGData(),
-              let newerCgImage = NSImage(data: pngData)?.cgImage(
-                  forProposedRect: nil, context: nil, hints: nil
-              ),
-              let newerContext = context(for: newerCgImage),
-              let newerData = newerContext.data else {
-            return "Newly-taken snapshot's data could not be loaded."
-        }
-        if memcmp(oldData, newerData, byteCount) == 0 {
-            return nil
-        }
-        if precision >= 1, perceptualPrecision >= 1 {
-            return "Newly-taken snapshot does not match reference."
-        }
-        if perceptualPrecision < 1 {
-            return perceptuallyCompare(
-                oldContext,
-                newerContext,
-                pixelPrecision: precision,
-                perceptualPrecision: perceptualPrecision
-            )
-        } else {
-            let oldBytes = oldData.assumingMemoryBound(to: UInt8.self)
-            let newBytes = newerData.assumingMemoryBound(to: UInt8.self)
-            let byteCountThreshold = Int((1 - precision) * Float(byteCount))
-            var differentByteCount = 0
-            // NB: We are purposely using a verbose 'while' loop instead of a 'for in' loop.  When the
-            //     compiler doesn't have optimizations enabled, like in test targets, a `while` loop is
-            //     significantly faster than a `for` loop for iterating through the elements of a memory
-            //     buffer. Details can be found in [SR-6983](https://github.com/apple/swift/issues/49531)
-            var index = 0
-            while index < byteCount {
-                defer { index += 1 }
-                if oldBytes[index] != newBytes[index] {
-                    differentByteCount += 1
-                }
-            }
-            if differentByteCount > byteCountThreshold {
-                let actualPrecision = 1 - Float(differentByteCount) / Float(byteCount)
-                return "Actual image precision \(actualPrecision) is less than required \(precision)"
-            }
-        }
-        return nil
-    }
-
-    private func context(for cgImage: CGImage) -> CGContext? {
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB) ?? cgImage.colorSpace,
-              let context = CGContext(
-                  data: nil,
-                  width: cgImage.width,
-                  height: cgImage.height,
-                  bitsPerComponent: 8,
-                  bytesPerRow: cgImage.width * 4,
-                  space: space,
-                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-              ) else {
-            return nil
-        }
-
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
-        return context
+        return compare(
+            oldCgImage,
+            newCgImage,
+            reloadedNew: {
+                newPNGData().flatMap(NSImage.init(data:))?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            },
+            precision: precision,
+            perceptualPrecision: perceptualPrecision
+        )
     }
 
     private func diff(_ old: NSImage, _ new: NSImage) -> NSImage {
