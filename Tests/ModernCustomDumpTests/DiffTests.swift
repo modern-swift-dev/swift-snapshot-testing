@@ -1049,6 +1049,7 @@ import XCTest
             """
               LoginState(
                 email: "blob@pointfree.co",
+                // Not equal but no difference detected:
             -   password: <redacted>
             +   password: <redacted>
               )
@@ -1088,6 +1089,7 @@ import XCTest
             """
               LoginState(
                 email: "blob@pointfree.co",
+                // Not equal but no difference detected:
             -   password: <redacted>
             +   password: <redacted>
               )

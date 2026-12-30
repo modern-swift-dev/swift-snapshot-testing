@@ -8,14 +8,15 @@ extension Character: CustomDumpRepresentable {
 }
 
 extension Duration: CustomDumpStringConvertible {
-    /// The duration in spelled-out units for the current locale, such as `1 hour, 1 minute, 1
-    /// second, 500 milliseconds`.
+    /// The duration in spelled-out English units, such as `1 hour, 1 minute, 1 second, 500
+    /// milliseconds`.
     public var customDumpDescription: String {
         self.formatted(
             .units(
                 allowed: [.days, .hours, .minutes, .seconds, .milliseconds, .microseconds, .nanoseconds],
                 width: .wide
             )
+            .locale(Locale(identifier: "en_US"))
         )
     }
 }

@@ -30,28 +30,57 @@ extension Calendar: CustomDumpReflectable {
 
 #if !os(WASI)
     extension Data: CustomDumpStringConvertible {
-        /// The byte count, not the contents, such as `Data(4 bytes)`. The number is formatted for
-        /// the current locale.
+        /// The byte count and the bytes, such as `Data(4 bytes, 0xdeadbeef)`. More than 32 bytes are
+        /// shown as the first 16 and a checksum of all.
         public var customDumpDescription: String {
-            let formatter = ByteCountFormatter()
-            formatter.allowedUnits = .useBytes
-            return "Data(\(formatter.string(fromByteCount: .init(self.count))))"
+            func hex(_ bytes: some Collection<UInt8>) -> String {
+                "0x" + bytes.map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined()
+            }
+            let count = self.count == 1 ? "1 byte" : "\(self.count) bytes"
+            switch self.count {
+                case 0:
+                    return "Data(\(count))"
+                case 1 ... 32:
+                    return "Data(\(count), \(hex(self)))"
+                default:
+                    let checksum = withUnsafeBytes { bytes in
+                        // The FNV-1a hash is short, and the same on every platform.
+                        bytes.reduce(0xCBF2_9CE4_8422_2325 as UInt64) { ($0 ^ UInt64($1)) &* 0x100_0000_01B3 }
+                    }
+                    return "Data(\(count), \(hex(prefix(16)))…, checksum 0x\(String(checksum, radix: 16)))"
+            }
         }
     }
 #endif
 
 #if !os(WASI)
     extension Date: CustomDumpStringConvertible {
-        /// The date in GMT with milliseconds, such as `Date(1970-01-01T00:00:00.000Z)`. The
-        /// formatter does not set a locale, so the current locale's calendar affects the year.
+        /// The date in GMT and the Gregorian calendar with milliseconds, such as
+        /// `Date(1970-01-01T00:00:00.000Z)`, or with microseconds when it has any.
         public var customDumpDescription: String {
-            "Date(\(Self.formatter.string(from: self)))"
+            let interval = self.timeIntervalSinceReferenceDate
+            guard interval.isFinite else {
+                return "Date(\(interval))"
+            }
+            var seconds = interval.rounded(.down)
+            var microseconds = Int(((interval - seconds) * 1_000_000).rounded())
+            if microseconds == 1_000_000 {
+                seconds += 1
+                microseconds = 0
+            }
+            let date = Self.formatter.string(from: Date(timeIntervalSinceReferenceDate: seconds))
+            let fraction = microseconds.isMultiple(of: 1000)
+                ? String(format: "%03d", microseconds / 1000)
+                : String(format: "%06d", microseconds)
+            return "Date(\(date).\(fraction)Z)"
         }
 
         private static var formatter: DateFormatter {
             let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSXXXXX"
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = .gmt
+            formatter.dateFormat = "uuuu-MM-dd'T'HH:mm:ss"
             return formatter
         }
     }
@@ -210,9 +239,17 @@ extension NSPredicate: CustomDumpStringConvertible {
 }
 
 extension NSRange: CustomDumpRepresentable {
-    /// Dumps the value as a Swift `Range`, such as `1..<3` for location 1 and length 2.
+    /// Dumps the value as a Swift `Range`, such as `1..<3` for location 1 and length 2. A range that
+    /// was not found is dumped as `NSRange(location: NSNotFound, length: 0)`.
     public var customDumpValue: Any {
-        Range(self) as Any
+        struct NotFound: CustomDumpStringConvertible {
+            let length: Int
+
+            var customDumpDescription: String {
+                "NSRange(location: NSNotFound, length: \(length))"
+            }
+        }
+        return Range(self) ?? NotFound(length: self.length) as Any
     }
 }
 
@@ -280,18 +317,12 @@ extension NSValue: CustomDumpStringConvertible {
 }
 
 extension TimeZone: CustomDumpReflectable {
-    /// Dumps the identifier, abbreviation, offset from GMT in seconds, and daylight saving flag.
-    /// All but the identifier are computed for the current date, so they can change during the
-    /// year.
+    /// Dumps the identifier. The abbreviation, the offset, and the daylight saving state depend on
+    /// the locale and the current date.
     public var customDumpMirror: Mirror {
         .init(
             self,
-            children: [
-                "identifier": self.identifier,
-                "abbreviation": self.abbreviation() as Any,
-                "secondsFromGMT": self.secondsFromGMT(),
-                "isDaylightSavingTime": self.isDaylightSavingTime()
-            ],
+            children: ["identifier": self.identifier],
             displayStyle: .struct
         )
     }

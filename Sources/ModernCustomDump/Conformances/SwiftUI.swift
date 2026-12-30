@@ -40,8 +40,9 @@
 
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *) extension LocalizedStringKey: CustomDumpRepresentable {
         /// Dumps the string the key resolves to, with its arguments filled in, using the main
-        /// bundle's localization. `(Image)` and `(Text)` stand for arguments that cannot be shown,
-        /// such as an image or a text with a format style.
+        /// bundle's development language, so the language of the machine makes no difference.
+        /// `(Image)` and `(Text)` stand for arguments that cannot be shown, such as an image or a
+        /// text with a format style.
         public var customDumpValue: Any {
             self.formatted()
         }
@@ -52,7 +53,7 @@
                   let arguments = mirror.descendant("arguments") else {
                 return String(describing: self)
             }
-            let format = NSLocalizedString(key, bundle: .main, value: "", comment: "")
+            let format = Self.developmentBundle?.localizedString(forKey: key, value: nil, table: nil) ?? key
             // NB: Only the key of an interpolated string is a format, with `%%` for a percent sign.
             guard mirror.descendant("hasFormatting") as? Bool ?? true else {
                 return format
@@ -61,6 +62,14 @@
                 format: format,
                 arguments: Mirror(reflecting: arguments).children.map { Self.formatArgument($0.value) }
             )
+        }
+
+        /// The strings of the main bundle in its development language, if it has a table for them.
+        private static var developmentBundle: Bundle? {
+            [Bundle.main.developmentLocalization, "Base"]
+                .compactMap { $0.flatMap { Bundle.main.path(forResource: $0, ofType: "lproj") } }
+                .first
+                .flatMap(Bundle.init(path:))
         }
 
         /// Every argument needs a value, because the format reads them by their position.
@@ -93,6 +102,8 @@
                 case let value as LocalizedStringKey:
                     return value.formatted()
                 case let value as LocalizedStringResource:
+                    var value = value
+                    value.locale = Locale(identifier: "en_US")
                     return String(localized: value)
                 case let value as AttributedString:
                     return String(value.characters)

@@ -103,12 +103,7 @@ final class FoundationTests: XCTestCase {
             Calendar(
               identifier: .gregorian,
               locale: Locale(),
-              timeZone: TimeZone(
-                identifier: "GMT",
-                abbreviation: "GMT",
-                secondsFromGMT: 0,
-                isDaylightSavingTime: false
-              ),
+              timeZone: TimeZone(identifier: "GMT"),
               firstWeekday: 1,
               minimumDaysInFirstWeek: 1
             )
@@ -136,7 +131,7 @@ final class FoundationTests: XCTestCase {
             expectNoDifference(
                 dump,
                 """
-                Data(4 bytes)
+                Data(4 bytes, 0x00000000)
                 """
             )
         }
@@ -419,12 +414,7 @@ final class FoundationTests: XCTestCase {
             expectNoDifference(
                 dump,
                 """
-                TimeZone(
-                  identifier: "GMT",
-                  abbreviation: "GMT",
-                  secondsFromGMT: 0,
-                  isDaylightSavingTime: false
-                )
+                TimeZone(identifier: "GMT")
                 """
             )
         }

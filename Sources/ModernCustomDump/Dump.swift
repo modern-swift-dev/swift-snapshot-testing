@@ -285,7 +285,8 @@ private struct Dumper {
                 }
 
             case (_, .enum?):
-                write(isRoot ? "\(typeName(mirror.subjectType))." : ".", indent: indent)
+                let type = typeName(mirror.subjectType)
+                let prefix = isRoot ? "\(type)." : "."
                 if let child = mirror.children.first {
                     let childMirror = Mirror(customDumpReflecting: child.value)
                     let associatedValuesMirror =
@@ -294,23 +295,32 @@ private struct Dumper {
                             : Mirror(value, unlabeledChildren: [child.value], displayStyle: .tuple)
                     writeChildren(
                         of: associatedValuesMirror,
-                        prefix: "\(child.label ?? "@unknown")(",
+                        prefix: "\(prefix)\(child.label ?? "@unknown")(",
                         suffix: ")",
                         indent: indent,
                         maxDepth: maxDepth,
                         map: { _, child, _ in removeTupleLabel(&child) }
                     )
+                } else if let name = enumCaseName(value) {
+                    write("\(prefix)\(name)", indent: indent)
+                } else if !(value is any CustomStringConvertible), !(value is any CustomDebugStringConvertible),
+                          let rawValue = importedEnumRawValue(value) {
+                    write("\(type)(rawValue: \(rawValue))", indent: indent)
                 } else {
-                    write("\(value)", indent: indent)
+                    write("\(prefix)\(value)", indent: indent)
                 }
 
             case (_, .optional?):
-                if let value = mirror.children.first?.value {
+                if let depth = nestedNilDepth(mirror) {
+                    // NB: Without the outer optionals, `.some(nil)` would look like `.none`.
+                    write(
+                        String(repeating: "Optional(", count: depth) + "nil" + String(repeating: ")", count: depth),
+                        indent: indent
+                    )
+                } else if let value = mirror.children.first?.value {
                     steps.append {
                         $0.write(value, name: nil, nameSuffix: "", indent: indent, isRoot: false, maxDepth: maxDepth)
                     }
-                } else {
-                    write("nil", indent: indent)
                 }
 
             case (_, .set?):
@@ -454,6 +464,20 @@ private struct Dumper {
         }
         return value.debugDescription
     }
+}
+
+/// How many optionals are around a `nil`, or `nil` when the optional has a value.
+private func nestedNilDepth(_ mirror: Mirror) -> Int? {
+    var mirror = mirror
+    var depth = 0
+    while mirror.displayStyle == .optional {
+        guard let value = mirror.children.first?.value else {
+            return depth
+        }
+        mirror = Mirror(reflecting: value)
+        depth += 1
+    }
+    return nil
 }
 
 /// Removes the label that the mirror of a tuple gives an element without one, such as `.0`.

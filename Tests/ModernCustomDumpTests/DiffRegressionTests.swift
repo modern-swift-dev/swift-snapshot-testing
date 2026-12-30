@@ -323,6 +323,7 @@ struct DiffRegressionTests {
         expectNoDifference(
             diff(node, node),
             """
+              // Not equal but no difference detected:
               DiffRegressionTests.Node(
                 id: 1,
                 next: DiffRegressionTests.Node(↩︎)

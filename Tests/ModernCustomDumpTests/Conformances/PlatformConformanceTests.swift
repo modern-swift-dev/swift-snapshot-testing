@@ -33,7 +33,7 @@ struct PlatformConformanceTests {
         #expect(dump.contains("\n  url: URL(https://example.com/users),\n"))
         #expect(dump.contains("\n  httpMethod: \"DELETE\",\n"))
         #expect(dump.contains("\n  allHTTPHeaderFields: [\n    \"Accept\": \"application/json\"\n  ],\n"))
-        #expect(dump.contains("\n  httpBody: Data(2 bytes"))
+        #expect(dump.contains("\n  httpBody: Data(2 bytes, 0x7b7d),\n"))
         #expect(dump.contains("\n  networkServiceType: URLRequest.NetworkServiceType.background,\n"))
         #expect(diff(request, NSURLRequest(url: url)) != nil)
     }
@@ -67,7 +67,7 @@ struct PlatformConformanceTests {
 
         @Test func `an object for a time zone is a time zone`() throws {
             let timeZone = try #require(NSTimeZone(name: "Asia/Tokyo"))
-            #expect(String(customDumping: timeZone).hasPrefix("TimeZone(\n  identifier: \"Asia/Tokyo\""))
+            #expect(String(customDumping: timeZone) == "TimeZone(identifier: \"Asia/Tokyo\")")
         }
     #endif
 

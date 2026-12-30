@@ -97,6 +97,11 @@ private func isEqual<T: Equatable>(_ lhs: T, _ rhs: Any) -> Bool {
     return lhs == rhs
 }
 
+/// The text that tells a value without children from others of its type.
+func leafDescription(_ value: Any) -> String {
+    enumCaseName(value) ?? importedEnumRawValue(value) ?? String(describing: value)
+}
+
 /// The pairs that must be equal so that both values are equal, or `nil` when the values are
 /// different anyway.
 private func childrenToCompare(_ lhs: Any, _ rhs: Any) -> [(Any, Any)]? {
@@ -113,7 +118,7 @@ private func childrenToCompare(_ lhs: Any, _ rhs: Any) -> [(Any, Any)]? {
         return nil
     }
     guard !lhsChildren.isEmpty else {
-        return String(describing: lhs) == String(describing: rhs) ? [] : nil
+        return leafDescription(lhs) == leafDescription(rhs) ? [] : nil
     }
     // NB: Other unordered collections are equatable.
     if let lhsValues = valuePerKey(of: lhs, lhsMirror), let rhsValues = valuePerKey(of: rhs, rhsMirror) {

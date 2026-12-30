@@ -226,7 +226,7 @@ private func fingerprint(of value: Any) -> Int {
             let children = mirror.childrenWithInherited
             fingerprint &+= number(number(path, children.count), ObjectIdentifier(mirror.subjectType))
             if children.isEmpty {
-                fingerprint &+= number(path, String(describing: value))
+                fingerprint &+= number(path, leafDescription(value))
             } else if let values = valuePerKey(of: value, mirror) {
                 nextLevel += values.map { (number(path, $0), $1) }
             } else {

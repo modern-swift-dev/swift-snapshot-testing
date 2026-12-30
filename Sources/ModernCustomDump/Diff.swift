@@ -33,11 +33,16 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
     }
     var differ = Differ(format: format)
     var diff = differ.diff(lhs, rhs)
+    if !differ.showsDifference {
+        diff = "\(hiddenDifference.indenting(with: format.both + " "))\n\(diff)"
+    }
     if diff.last == "\n" {
         diff.removeLast()
     }
     return diff
 }
+
+private let hiddenDifference = "// Not equal but no difference detected:"
 
 /// Compares two values and everything in them with a list of steps instead of recursion, for the
 /// same reason as a dump.
@@ -47,7 +52,9 @@ private struct Differ {
 
     let format: DiffFormat
     private var tracker = ObjectTracker()
-    private var out = ""
+    /// Whether anything that belongs to only one of the values is written.
+    private(set) var showsDifference = false
+    private var out: [String] = []
     /// What is left to do. The last step is the next one.
     private var steps: [Step] = []
 
@@ -60,12 +67,22 @@ private struct Differ {
         while let step = steps.popLast() {
             step(&self)
         }
-        return out
+        return out.joined()
     }
 
     /// Writes text with a marker in front of every line, and no line break after it.
     private mutating func write(_ text: String, marker: String) {
-        out += text.indenting(with: marker + " ")
+        out.append(text.indenting(with: marker + " "))
+    }
+
+    private mutating func write(first text: String, separator: String) {
+        showsDifference = true
+        write(text + separator, marker: format.first)
+    }
+
+    private mutating func write(second text: String, separator: String) {
+        showsDifference = true
+        write(text + separator, marker: format.second)
     }
 
     private mutating func dump(
@@ -275,13 +292,25 @@ private struct Differ {
             lhsDump.append(" as \(typeName(values.lhsMirror.subjectType))")
             rhsDump.append(" as \(typeName(values.rhsMirror.subjectType))")
         }
-        write(lhsDump, rhsDump, separator: values.separator)
+        write(lhsDump, rhsDump, values)
     }
 
-    private mutating func write(_ lhsDump: String, _ rhsDump: String, separator: Separator) {
-        write(lhsDump + separator.first, marker: format.first)
-        out += "\n"
-        write(rhsDump + separator.second, marker: format.second)
+    /// Writes the dumps of both values, and says so when they look the same.
+    private mutating func write(_ lhsDump: String, _ rhsDump: String, _ values: ValuePair) {
+        // NB: The offsets of two elements can be different, but don't explain why the elements are.
+        func withoutName(_ dump: String, _ name: String?) -> Substring {
+            dump.dropFirst(name.map { values.indent + $0.count } ?? 0)
+        }
+        if withoutName(lhsDump, values.lhsName) == withoutName(rhsDump, values.rhsName) {
+            explainHiddenDifference(at: out.count, indent: values.indent)
+        }
+        write(first: lhsDump, separator: values.separator.first)
+        out.append("\n")
+        write(second: rhsDump, separator: values.separator.second)
+    }
+
+    private mutating func explainHiddenDifference(at position: Int, indent: Int) {
+        out.insert(hiddenDifference.indenting(by: indent).indenting(with: format.both + " ") + "\n", at: position)
     }
 
     private mutating func startObjects(_ lhs: AnyObject, _ rhs: AnyObject, _ values: ValuePair) {
@@ -348,20 +377,18 @@ private struct Differ {
         }
         if !isDiffObject {
             if lhsChildren.count == rhsChildren.count, rhsChildren.count == unchangedOffsets.count {
+                // NB: One object is on both sides, so the second dump must not refer to the first one.
+                let trackerBefore = tracker
                 let lhsDump = dump(values.lhs, name: values.lhsName, maxDepth: 0)
-                let rhsDump = dump(values.rhs, name: values.rhsName, maxDepth: 0)
-                if lhsDump == rhsDump {
-                    write("// Not equal but no difference detected:".indenting(by: values.indent), marker: format.both)
-                    out += "\n"
-                }
-                write(lhsDump, rhsDump, separator: values.separator)
+                tracker = trackerBefore
+                write(lhsDump, dump(values.rhs, name: values.rhsName, maxDepth: 0), values)
                 return
             }
             if values.lhsMirror.isSingleValueContainer || values.rhsMirror.isSingleValueContainer {
                 write(
                     dump(values.lhs, name: values.lhsName, maxDepth: .max),
                     dump(values.rhs, name: values.rhsName, maxDepth: .max),
-                    separator: values.separator
+                    values
                 )
                 return
             }
@@ -369,7 +396,7 @@ private struct Differ {
 
         let name = values.rhsName.map { "\($0)\(values.nameSuffix) " } ?? ""
         write((name + prefix).indenting(by: values.indent), marker: format.both)
-        out += "\n"
+        out.append("\n")
         continueChildren(
             ChildPairs(
                 lhs: lhsChildren,
@@ -428,7 +455,7 @@ private struct Differ {
                     children.lhsOffset += 1
                     children.rhsOffset += 1
                     steps.append { [children] in
-                        $0.out += "\n"
+                        $0.out.append("\n")
                         $0.continueChildren(children)
                     }
                     let isUnchanged = children.unchangedOffsets.contains(rhsOffset)
@@ -452,34 +479,33 @@ private struct Differ {
 
                 case (true, _):
                     let separator = children.separator(lhsOffset: lhsOffset).first
-                    write(children.lhs[lhsOffset], at: lhsOffset, of: children, marker: format.first, separator: separator)
+                    let text = dump(children.lhs[lhsOffset], at: lhsOffset, of: children)
+                    children.removals.append((text, lhsOffset, out.count))
+                    write(first: text, separator: separator)
+                    out.append("\n")
                     children.lhsOffset += 1
 
                 case (false, true):
                     let separator = children.separator(rhsOffset: rhsOffset).second
-                    write(children.rhs[rhsOffset], at: rhsOffset, of: children, marker: format.second, separator: separator)
+                    let text = dump(children.rhs[rhsOffset], at: rhsOffset, of: children)
+                    children.insertions[text, default: []].append(rhsOffset)
+                    write(second: text, separator: separator)
+                    out.append("\n")
                     children.rhsOffset += 1
             }
         }
         writeCollapsed(&children)
         write(children.end, marker: format.both)
+        for removal in children.removals.reversed() where children.hidesDifference(of: removal) {
+            explainHiddenDifference(at: removal.position, indent: children.indent)
+        }
     }
 
-    /// Writes a complete child that only one of the values has.
-    private mutating func write(
-        _ child: Mirror.Child,
-        at offset: Int,
-        of children: ChildPairs,
-        marker: String,
-        separator: String
-    ) {
+    /// Dumps a complete child that only one of the values has.
+    private mutating func dump(_ child: Mirror.Child, at offset: Int, of children: ChildPairs) -> String {
         var child = child
         children.transform(&self, &child, offset, false)
-        write(
-            dump(child.value, name: child.label, indent: children.indent, isRoot: false) + separator,
-            marker: marker
-        )
-        out += "\n"
+        return dump(child.value, name: child.label, indent: children.indent, isRoot: false)
     }
 
     private mutating func writeCollapsed(_ children: inout ChildPairs) {
@@ -498,7 +524,7 @@ private struct Differ {
         }
         let separator = children.separator(lhsOffset: children.lhsOffset - 1, rhsOffset: children.rhsOffset - 1)
         write(text + separator.both, marker: format.both)
-        out += "\n"
+        out.append("\n")
     }
 }
 
@@ -563,6 +589,8 @@ private struct ValuePair {
 
 /// The children of two values, and how many of them are written.
 private struct ChildPairs {
+    typealias Removal = (text: String, offset: Int, position: Int)
+
     let lhs: [Mirror.Child]
     let rhs: [Mirror.Child]
     let difference: ChildDifference
@@ -579,6 +607,15 @@ private struct ChildPairs {
     var rhsOffset = 0
     /// Offsets in `rhs` of the children that wait to be written as one line.
     var collapsedOffsets: [Int] = []
+    /// The children that only the first value has, and where they are in the output.
+    var removals: [Removal] = []
+    /// Offsets in `rhs` of the children that only the second value has, by their text.
+    var insertions: [String: [Int]] = [:]
+
+    /// Whether a child of the second value looks like this one, but is another one and not a moved one.
+    func hidesDifference(of removal: Removal) -> Bool {
+        (insertions[removal.text] ?? []).contains { !isMirrorEqual(lhs[removal.offset].value, rhs[$0].value) }
+    }
 
     /// A line needs a separator when its own value goes on after it.
     func separator(lhsOffset: Int? = nil, rhsOffset: Int? = nil) -> Separator {
@@ -648,15 +685,16 @@ public struct DiffFormat: Sendable {
 }
 
 private struct Line: CustomDumpStringConvertible, Hashable {
-    var rawValue: Substring
+    var rawValue: String
 
+    /// A carriage return is shown as `\r`.
     var customDumpDescription: String {
-        .init(self.rawValue)
+        rawValue.replacingOccurrences(of: "\r", with: "\\r")
     }
 }
 
-/// The lines of two texts. A carriage return is shown as `\r`, unless both texts consistently use
-/// it in their line endings.
+/// The lines of two texts, without the carriage returns of their line endings when both texts
+/// consistently use them.
 private func lines(_ lhs: String, _ rhs: String) -> (lhs: [Line], rhs: [Line]) {
     let hasWindowsLineEndings = [lhs, rhs].allSatisfy {
         !$0.replacingOccurrences(of: "\r\n", with: "").unicodeScalars.contains { $0 == "\r" || $0 == "\n" }
@@ -665,10 +703,10 @@ private func lines(_ lhs: String, _ rhs: String) -> (lhs: [Line], rhs: [Line]) {
         guard !text.isEmpty else {
             return []
         }
-        return text
-            .replacingOccurrences(of: "\r", with: hasWindowsLineEndings ? "" : "\\r")
+        return (hasWindowsLineEndings ? text.replacingOccurrences(of: "\r", with: "") : text)
+            .unicodeScalars
             .split(separator: "\n", omittingEmptySubsequences: false)
-            .map(Line.init(rawValue:))
+            .map { Line(rawValue: String($0)) }
     }
     return (lines(lhs), lines(rhs))
 }
