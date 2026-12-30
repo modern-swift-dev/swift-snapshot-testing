@@ -27,31 +27,37 @@
         /// Non-UTF-8 bodies and text beginning with `[Base64] ` are represented as Base64
         /// with a `[Base64]` prefix, keeping the representation unambiguous.
         ///
+        /// Like all text strategies, it treats LF, CRLF, and CR line endings as equivalent, so requests
+        /// match if only the line endings of their bodies differ. Use ``curl`` to tell these apart.
+        ///
+        /// A request whose body is a stream cannot be snapshotted, because reading the stream would
+        /// consume it. Set `httpBody` instead.
+        ///
         /// - Parameter pretty: Attempts to pretty print the body of the request (supports JSON).
         static func raw(pretty: Bool) -> Snapshotting {
-            SimplySnapshotting.lines.pullback { (request: URLRequest) in
+            SimplySnapshotting.lines.throwingPullback { (request: URLRequest) in
+                try request.requireNoBodyStream()
+
                 let method =
-                    "\(request.httpMethod ?? "GET") \(request.url?.sortingQueryItems()?.absoluteString ?? "(null)")"
+                    "\(request.httpMethod ?? "GET") \(request.url?.absoluteStringSortingQueryItems ?? "(null)")"
 
                 let headers = (request.allHTTPHeaderFields ?? [:])
                     .map { key, value in "\(key): \(value)" }
                     .sorted()
 
-                let bodyData: Data? = if pretty,
-                                         let httpBody = request.httpBody,
-                                         let object = try? JSONSerialization.jsonObject(with: httpBody, options: []),
-                                         let prettyBody = try? JSONSerialization.data(
-                                             withJSONObject: object, options: [.prettyPrinted, .sortedKeys]
-                                         ) {
-                    prettyBody
-                } else {
-                    request.httpBody
-                }
-                let body: [String] = bodyData.map { data in
-                    if let text = String(data: data, encoding: .utf8), !text.hasPrefix("[Base64] ") {
-                        return ["\n\(text)"]
+                let body: [String] = request.httpBody.map { data in
+                    guard let text = data.losslessText, !text.hasPrefix("[Base64] ") else {
+                        return ["\n[Base64] \(data.base64EncodedString())"]
                     }
-                    return ["\n[Base64] \(data.base64EncodedString())"]
+                    if pretty,
+                       let object = try? JSONSerialization.jsonObject(with: data, options: []),
+                       let prettyData = try? JSONSerialization.data(
+                           withJSONObject: object, options: [.prettyPrinted, .sortedKeys]
+                       ),
+                       let prettyText = prettyData.losslessText {
+                        return ["\n\(prettyText)"]
+                    }
+                    return ["\n\(text)"]
                 } ?? []
 
                 return ([method] + headers + body).joined(separator: "\n")
@@ -75,7 +81,11 @@
         /// ```
         ///
         /// Non-UTF-8 bodies are represented as Base64 text that is decoded and piped to cURL.
+        ///
+        /// A request whose body is a stream cannot be snapshotted, because reading the stream would
+        /// consume it. Set `httpBody` instead.
         static let curl = SimplySnapshotting.lines.throwingPullback { (request: URLRequest) in
+            try request.requireNoBodyStream()
 
             var components = ["curl"]
 
@@ -101,7 +111,7 @@
 
             // Body
             if let httpBodyData = request.httpBody {
-                if let httpBody = String(data: httpBodyData, encoding: .utf8) {
+                if let httpBody = httpBodyData.losslessText {
                     components.append("--data \(shellQuoted(httpBody))")
                 } else {
                     // NB: Shell arguments cannot hold arbitrary bytes, so read the body from standard input.
@@ -116,10 +126,10 @@
             }
 
             // URL
-            guard let url = request.url, let sortedURL = url.sortingQueryItems() else {
+            guard let url = request.url else {
                 throw SnapshotError("URLRequest must have a valid URL.")
             }
-            components.append(shellQuoted(sortedURL.absoluteString))
+            components.append(shellQuoted(url.absoluteStringSortingQueryItems))
 
             return components.joined(separator: " \\\n\t")
         }
@@ -134,13 +144,50 @@
         return "\"\(escaped)\""
     }
 
-    fileprivate extension URL {
-        func sortingQueryItems() -> URL? {
-            var components = URLComponents(url: self, resolvingAgainstBaseURL: false)
-            let sortedQueryItems = components?.queryItems?.sorted { $0.name < $1.name }
-            components?.queryItems = sortedQueryItems
+    private extension URLRequest {
+        func requireNoBodyStream() throws {
+            guard httpBodyStream == nil else {
+                throw SnapshotError(
+                    "The body of the URLRequest is a stream, which cannot be read without consuming it. "
+                        + "Set 'httpBody' to the expected data, or 'httpBodyStream' to nil, before taking the snapshot."
+                )
+            }
+        }
+    }
 
-            return components?.url
+    private extension Data {
+        /// The UTF-8 text with exactly these bytes, or `nil` if there is none.
+        var losslessText: String? {
+            // NB: Decoding drops a byte order mark.
+            guard let text = String(data: self, encoding: .utf8), text.utf8.elementsEqual(self) else {
+                return nil
+            }
+            return text
+        }
+    }
+
+    private extension URL {
+        /// The absolute string with the query items sorted by their decoded names.
+        ///
+        /// Rearranges the original text: `URLComponents` would encode the values anew, and lose those
+        /// that aren't UTF-8.
+        var absoluteStringSortingQueryItems: String {
+            let string = absoluteString
+            let queryAndPrefix = string.prefix { $0 != "#" }
+            guard let questionMark = queryAndPrefix.firstIndex(of: "?") else {
+                return string
+            }
+            let queryStart = string.index(after: questionMark)
+            let query = queryAndPrefix[queryStart...]
+                .split(separator: "&", omittingEmptySubsequences: false)
+                .map { item in
+                    let name = item.prefix { $0 != "=" }
+                    return (name: name.removingPercentEncoding ?? String(name), item: item)
+                }
+                .sorted { $0.name < $1.name }
+                .map(\.item)
+                .joined(separator: "&")
+            return string[..<queryStart] + query + string[queryAndPrefix.endIndex...]
         }
     }
 #endif

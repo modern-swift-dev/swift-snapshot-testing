@@ -15,21 +15,84 @@
             request.httpMethod = "POST"
             for pretty in [false, true] {
                 request.httpBody = Data([0x80])
-                let first = try snapshot(request, as: .raw(pretty: pretty))
+                let first = try snapshotText(of: request, as: .raw(pretty: pretty))
                 request.httpBody = Data([0x81])
-                let second = try snapshot(request, as: .raw(pretty: pretty))
+                let second = try snapshotText(of: request, as: .raw(pretty: pretty))
                 XCTAssertNotEqual(first, second)
                 XCTAssertTrue(first.hasSuffix("\n\n[Base64] gA=="))
                 XCTAssertTrue(second.hasSuffix("\n\n[Base64] gQ=="))
                 request.httpBody = Data("[Base64] gA==".utf8)
-                XCTAssertNotEqual(first, try snapshot(request, as: .raw(pretty: pretty)))
+                XCTAssertNotEqual(first, try snapshotText(of: request, as: .raw(pretty: pretty)))
             }
             request.httpBody = Data("Hello 🌍".utf8)
-            XCTAssertTrue(try snapshot(request, as: .raw).hasSuffix("\n\nHello 🌍"))
+            XCTAssertTrue(try snapshotText(of: request, as: .raw).hasSuffix("\n\nHello 🌍"))
             request.httpBody = Data()
-            XCTAssertTrue(try snapshot(request, as: .raw).hasSuffix("\n\n"))
+            XCTAssertTrue(try snapshotText(of: request, as: .raw).hasSuffix("\n\n"))
             request.httpBody = nil
-            XCTAssertEqual(try snapshot(request, as: .raw), "POST https://example.com")
+            XCTAssertEqual(try snapshotText(of: request, as: .raw), "POST https://example.com")
+        }
+
+        @MainActor func testSortedQueryKeepsItsEncoding() async throws {
+            let urls = [
+                "https://example.com?q=a%2Bb": "https://example.com?q=a%2Bb",
+                "https://example.com?q=a+b": "https://example.com?q=a+b",
+                "https://example.com?q=%FF&a=%7E": "https://example.com?a=%7E&q=%FF",
+                "https://example.com?token=abc%3D%3D&b=c==": "https://example.com?b=c==&token=abc%3D%3D",
+                "https://example.com?b&&a=2&a=1&a": "https://example.com?&a=2&a=1&a&b",
+                // Names are compared decoded: `%62` is `b`.
+                "https://example.com?c=1&%62=2&a=3": "https://example.com?a=3&%62=2&c=1",
+                "https://example.com/p?b=/?&a=1#f?z=1&y=2": "https://example.com/p?a=1&b=/?#f?z=1&y=2",
+                "https://example.com/p#f?z=1&y=2": "https://example.com/p#f?z=1&y=2",
+                "https://example.com?": "https://example.com?"
+            ]
+            for (url, sorted) in urls {
+                let request = URLRequest(url: try XCTUnwrap(URL(string: url)))
+                XCTAssertEqual(try snapshotText(of: request, as: .raw), "GET \(sorted)")
+                XCTAssertEqual(try snapshotText(of: request, as: .curl), "curl \\\n\t\"\(sorted)\"")
+            }
+        }
+
+        @MainActor func testBodyStreamFailsWithoutBeingRead() async throws {
+            let stream = InputStream(data: Data("body".utf8))
+            var request = URLRequest(url: try XCTUnwrap(URL(string: "https://example.com")))
+            request.httpMethod = "POST"
+            request.httpBodyStream = stream
+
+            for strategy in [.raw, .raw(pretty: true), .curl] as [Snapshotting<URLRequest, String>] {
+                XCTAssertEqual(
+                    verifySnapshot(of: request, as: strategy, options: .init(record: .never)),
+                    "The body of the URLRequest is a stream, which cannot be read without consuming it. "
+                        + "Set 'httpBody' to the expected data, or 'httpBodyStream' to nil, before taking the snapshot."
+                )
+            }
+
+            XCTAssertEqual(stream.streamStatus, .notOpen)
+            stream.open()
+            defer { stream.close() }
+            var bytes = [UInt8](repeating: 0, count: 8)
+            XCTAssertEqual(stream.read(&bytes, maxLength: bytes.count), 4)
+            XCTAssertEqual(bytes.prefix(4), ArraySlice("body".utf8))
+        }
+
+        @MainActor func testByteOrderMarkIsKeptAsBase64() async throws {
+            var request = URLRequest(url: try XCTUnwrap(URL(string: "https://example.com")))
+            request.httpMethod = "POST"
+            request.httpBody = Data([0xEF, 0xBB, 0xBF]) + Data("[1]".utf8)
+
+            XCTAssertEqual(try snapshotText(of: request, as: .raw), "POST https://example.com\n\n[Base64] 77u/WzFd")
+            XCTAssertEqual(
+                try snapshotText(of: request, as: .raw(pretty: true)),
+                "POST https://example.com\n\n[Base64] 77u/WzFd"
+            )
+            XCTAssertEqual(
+                try snapshotText(of: request, as: .curl),
+                #"""
+                printf %s "77u/WzFd" | base64 --decode | curl \
+                \t--request "POST" \
+                \t--data-binary @- \
+                \t"https://example.com"
+                """#.replacingOccurrences(of: #"\t"#, with: "\t")
+            )
         }
 
         #if os(macOS) || os(Linux)
@@ -41,7 +104,7 @@
                 request.setValue(value, forHTTPHeaderField: "X-Test")
                 request.setValue(value, forHTTPHeaderField: "Cookie")
                 request.httpBody = Data(body.utf8)
-                let command = try snapshot(request, as: .curl)
+                let command = try snapshotText(of: request, as: .curl)
 
                 // Replace curl with an argument printer: no network request is made.
                 let process = Process()
@@ -71,7 +134,7 @@
                 var request = URLRequest(url: try XCTUnwrap(URL(string: "https://example.com")))
                 request.httpMethod = "POST"
                 request.httpBody = body
-                let command = try snapshot(request, as: .curl)
+                let command = try snapshotText(of: request, as: .curl)
                 XCTAssertTrue(command.contains("--data-binary @-"))
 
                 // Replace curl with a body printer: no network request is made.
@@ -87,14 +150,5 @@
                 XCTAssertEqual(data, body)
             }
         #endif
-
-        @MainActor private func snapshot(
-            _ request: URLRequest,
-            as strategy: Snapshotting<URLRequest, String>
-        ) throws -> String {
-            var result: String?
-            strategy.snapshot(request).run { result = $0 }
-            return try XCTUnwrap(result)
-        }
     }
 #endif

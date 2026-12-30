@@ -1,6 +1,13 @@
 @testable import SnapshotTesting
 import XCTest
 
+/// The text that a strategy takes of a value, without comparing it to a reference.
+@MainActor func snapshotText<Value>(of value: Value, as strategy: Snapshotting<Value, String>) throws -> String {
+    var text: String?
+    strategy.snapshot(value).run { text = $0 }
+    return try XCTUnwrap(text)
+}
+
 #if os(iOS)
     let platform = "ios"
 #elseif os(tvOS)
