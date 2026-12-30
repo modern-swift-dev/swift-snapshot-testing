@@ -29,6 +29,15 @@ import XCTest
 #endif
 
 #if os(macOS) || os(iOS) || os(tvOS)
+    /// The image that a strategy takes of a value, without comparing it to a reference.
+    @MainActor func snapshotImage<Value>(
+        of value: Value, as strategy: Snapshotting<Value, PlatformImage>
+    ) throws -> PlatformImage {
+        var image: PlatformImage?
+        strategy.snapshot(value).run { image = $0 }
+        return try XCTUnwrap(image)
+    }
+
     /// Creates an image with one point per pixel, whose origin is at the bottom left.
     func drawnImage(
         in colorSpaceName: CFString = CGColorSpace.sRGB,
@@ -48,6 +57,23 @@ import XCTest
         #else
             UIImage(cgImage: image)
         #endif
+    }
+
+    /// Returns the rows of an image. Every pixel has the sRGB components red, green, blue and alpha.
+    func pixels(of image: PlatformImage) throws -> [[[UInt8]]] {
+        #if os(macOS)
+            let image = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        #else
+            let image = try XCTUnwrap(image.cgImage)
+        #endif
+        let context = try bitmapContext(in: CGColorSpace.sRGB, width: image.width, height: image.height)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        return withExtendedLifetime(context) {
+            (0 ..< image.height).map { y in
+                (0 ..< image.width).map { x in (0 ..< 4).map { bytes[(y * image.width + x) * 4 + $0] } }
+            }
+        }
     }
 
     private func bitmapContext(in colorSpaceName: CFString, width: Int, height: Int) throws -> CGContext {

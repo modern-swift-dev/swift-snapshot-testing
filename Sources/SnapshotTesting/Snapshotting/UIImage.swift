@@ -86,28 +86,22 @@
                 #endif
             }
             let toData: @MainActor @Sendable (UIImage) -> Data = {
-                var image = $0
+                var image = bitmapBackedImage($0)
                 #if !os(watchOS)
                     if case .rendered = orientationComparison {
                         image = renderedUp(image)
                     }
                 #endif
-                guard let data = encodedPNGData(image) ?? emptyImage().pngData() else {
-                    fatalError("Could not encode image as PNG.")
-                }
-                return data
+                return pngData(image)
             }
             return .init(
                 toData: toData,
                 fromDataOptional: { UIImage(data: $0, scale: imageScale) },
                 diffV2: { old, new in
-                    if let message = options.invalidPrecisionMessage {
-                        return (message, [])
-                    }
                     // NB: A test can compare many images before its own pool drains.
-                    return autoreleasepool {
-                        var old = old
-                        var new = new.size == .zero ? emptyImage() : new
+                    autoreleasepool {
+                        var old = bitmapBackedImage(old)
+                        var new = new.size == .zero ? emptyImage() : bitmapBackedImage(new)
                         switch orientationComparison {
                             case .ignored:
                                 old = old.cgImage.map {
@@ -119,40 +113,14 @@
                                     new = renderedUp(new)
                                 #endif
                         }
-                        // NB: Encode the new image at most once; comparison and failure artifacts share it.
-                        var cachedNewPNGData: Data?
-                        func newPNGData() -> Data? {
-                            if cachedNewPNGData == nil {
-                                cachedNewPNGData = encodedPNGData(new)
-                            }
-                            return cachedNewPNGData
-                        }
-                        guard let message = compare(
-                            old,
-                            new,
-                            newPNGData: newPNGData,
-                            options: options
-                        ) else {
-                            return nil
-                        }
-                        let difference = SnapshotTesting.diff(old, new, newPNGData: newPNGData())
-                        let referenceAttachment = DiffAttachment.data(toData(old), name: "reference.png")
-                        let failureAttachment = DiffAttachment.data(
-                            newPNGData() ?? toData(new),
-                            name: "failure.png"
-                        )
-                        let differenceAttachment = DiffAttachment.data(toData(difference), name: "difference.png")
-                        return (
-                            message,
-                            [referenceAttachment, failureAttachment, differenceAttachment]
-                        )
+                        return diffImages(old, new, options: options)
                     }
                 }
             )
         }
 
         /// Used when the image size has no width or no height to generated the default empty image
-        private static func emptyImage() -> UIImage {
+        fileprivate static func emptyImage() -> UIImage {
             #if os(watchOS)
                 let colorSpace = CGColorSpaceCreateDeviceRGB()
                 guard let context = CGContext(
@@ -198,7 +166,7 @@
                 isOpaque: Bool = false
             ) -> Snapshotting {
                 Snapshotting(pathExtension: "png", diffing: .image(options: options, scale: scale))
-                    .throwingPullback { isOpaque ? try opaqueImage($0) : $0 }
+                    .throwingPullback { isOpaque ? try opaqueUIImage($0) : $0 }
             }
 
             @available(*, deprecated, message: "Use image(options:scale:isOpaque:) instead")
@@ -231,7 +199,7 @@
                         orientationComparison: orientationComparison
                     )
                 )
-                .throwingPullback { isOpaque ? try opaqueImage($0) : $0 }
+                .throwingPullback { isOpaque ? try opaqueUIImage($0) : $0 }
             }
 
             @available(*, deprecated, message: "Use image(options:scale:isOpaque:orientationComparison:) instead") static func image(
@@ -266,209 +234,47 @@
         }
     #endif
 
-    private func encodedPNGData(_ image: UIImage) -> Data? {
-        guard let cgImage = image.cgImage else {
-            return image.pngData()
+    /// Renders an image that is backed by a `CIImage`, which has no pixels to compare.
+    private func bitmapBackedImage(_ image: UIImage) -> UIImage {
+        #if canImport(CoreImage)
+            guard image.cgImage == nil,
+                  let ciImage = image.ciImage,
+                  !ciImage.extent.isInfinite,
+                  let cgImage = CIContext().createCGImage(
+                      ciImage,
+                      from: ciImage.extent,
+                      format: .RGBA16,
+                      colorSpace: CGColorSpace(name: CGColorSpace.displayP3)
+                  ) else {
+                return image
+            }
+            return UIImage(cgImage: cgImage, scale: image.scale, orientation: image.imageOrientation)
+        #else
+            return image
+        #endif
+    }
+
+    /// Creates an image for the difference of two images.
+    func platformImage(_ difference: CGImage, comparing old: UIImage, with new: UIImage) -> UIImage {
+        UIImage(cgImage: difference, scale: old.scale, orientation: new.imageOrientation)
+    }
+
+    @MainActor func pngData(_ image: UIImage) -> Data {
+        let encodableImage = image.cgImage.map {
+            UIImage(cgImage: pngEncodableImage($0), scale: image.scale, orientation: image.imageOrientation)
+        } ?? image
+        guard let data = encodableImage.pngData() ?? Diffing<UIImage>.emptyImage().pngData() else {
+            fatalError("Could not encode image as PNG.")
+        }
+        return data
+    }
+
+    private func opaqueUIImage(_ image: UIImage) throws -> UIImage {
+        guard let cgImage = bitmapBackedImage(image).cgImage else {
+            throw SnapshotError("Could not create an opaque image.")
         }
         return UIImage(
-            cgImage: pngEncodableImage(cgImage), scale: image.scale, orientation: image.imageOrientation
-        ).pngData()
-    }
-
-    @MainActor private func opaqueImage(_ image: UIImage) throws -> UIImage {
-        let cgImage: CGImage?
-        #if canImport(CoreImage)
-            cgImage = image.cgImage ?? image.ciImage.flatMap {
-                CIContext().createCGImage($0, from: $0.extent)
-            }
-        #else
-            cgImage = image.cgImage
-        #endif
-        guard let cgImage else {
-            throw SnapshotError("Could not create an opaque image.")
-        }
-        let colorSpace = cgImage.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
-            ?? CGColorSpaceCreateDeviceRGB()
-        let bitmapInfo = CGBitmapInfo(
-            rawValue: (cgImage.bitmapInfo.rawValue & ~CGBitmapInfo.alphaInfoMask.rawValue)
-                | CGImageAlphaInfo.noneSkipLast.rawValue
-        )
-        guard let context = CGContext(
-            data: nil,
-            width: cgImage.width,
-            height: cgImage.height,
-            bitsPerComponent: cgImage.bitsPerComponent,
-            bytesPerRow: 0,
-            space: colorSpace,
-            bitmapInfo: bitmapInfo.rawValue
-        ) else {
-            throw SnapshotError("Could not create an opaque image context.")
-        }
-        context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
-        guard let opaqueCGImage = context.makeImage() else {
-            throw SnapshotError("Could not create an opaque image.")
-        }
-        return UIImage(cgImage: opaqueCGImage, scale: image.scale, orientation: image.imageOrientation)
-    }
-
-    private let imageContextBitsPerComponent = 8
-    private let imageContextBytesPerPixel = 4
-
-    private func compare(
-        _ old: UIImage,
-        _ new: UIImage,
-        newPNGData: () -> Data?,
-        options: ImageSnapshotOptions
-    ) -> String? {
-        guard let oldCgImage = old.cgImage else {
-            return "Reference image could not be loaded."
-        }
-        guard let newCgImage = new.cgImage else {
-            return "Newly-taken snapshot could not be loaded."
-        }
-        guard newCgImage.width != 0, newCgImage.height != 0 else {
-            return "Newly-taken snapshot is empty."
-        }
-        guard oldCgImage.width == newCgImage.width, oldCgImage.height == newCgImage.height else {
-            return "Newly-taken snapshot@\(new.size) does not match reference@\(old.size)."
-        }
-        return compare(
-            oldCgImage,
-            newCgImage,
-            reloadedNew: { newPNGData().flatMap(UIImage.init(data:))?.cgImage },
-            options: options
+            cgImage: try opaqueImage(cgImage), scale: image.scale, orientation: image.imageOrientation
         )
     }
-
-    private func diff(_ old: UIImage, _ new: UIImage, newPNGData: Data?) -> UIImage {
-        #if os(watchOS)
-            // ponytail: Size mismatches attach the failure image; add a Core Graphics compositor if needed.
-            normalizedComponentDiff(old, new, newPNGData: newPNGData) ?? new
-        #else
-            normalizedComponentDiff(old, new, newPNGData: newPNGData)
-                ?? blendModeDiff(old, new)
-        #endif
-    }
-
-    #if !os(watchOS)
-        private func blendModeDiff(_ old: UIImage, _ new: UIImage) -> UIImage {
-            let width = max(old.size.width, new.size.width)
-            let height = max(old.size.height, new.size.height)
-            let scale = max(old.scale, new.scale)
-            UIGraphicsBeginImageContextWithOptions(CGSize(width: width, height: height), true, scale)
-            new.draw(at: .zero)
-            old.draw(at: .zero, blendMode: .difference, alpha: 1)
-            guard let differenceImage = UIGraphicsGetImageFromCurrentImageContext() else {
-                fatalError("Could not create image difference.")
-            }
-            UIGraphicsEndImageContext()
-            return differenceImage
-        }
-    #endif
-
-    private func normalizedComponentDiff(_ old: UIImage, _ new: UIImage, newPNGData: Data?) -> UIImage? {
-        guard let oldCgImage = old.cgImage,
-              let pngData = newPNGData,
-              let newCgImage = UIImage(data: pngData)?.cgImage,
-              oldCgImage.width == newCgImage.width,
-              oldCgImage.height == newCgImage.height,
-              let outputColorSpace = CGColorSpace(name: CGColorSpace.linearGray),
-              let outputFormat = vImage_CGImageFormat(
-                  bitsPerComponent: imageContextBitsPerComponent,
-                  bitsPerPixel: imageContextBitsPerComponent,
-                  colorSpace: outputColorSpace,
-                  bitmapInfo: .init()
-              ) else {
-            return nil
-        }
-
-        let width = oldCgImage.width
-        let height = oldCgImage.height
-        let pixelCount = width * height
-        let scale = old.scale
-        let colorSpace = ComparisonColorSpace(oldCgImage, newCgImage).colorSpace
-
-        guard let oldContext = context(for: oldCgImage, in: colorSpace),
-              let oldData = oldContext.data,
-              let newContext = context(for: newCgImage, in: colorSpace),
-              let newData = newContext.data else {
-            return nil
-        }
-        let oldBytes = oldData.assumingMemoryBound(to: UInt8.self)
-        let newBytes = newData.assumingMemoryBound(to: UInt8.self)
-        var diffBytes = [UInt8](repeating: 0, count: pixelCount)
-        withExtendedLifetime((oldContext, newContext)) {
-            diffBytes.withUnsafeMutableBufferPointer { diffBuffer in
-                guard let diffPixels = diffBuffer.baseAddress else {
-                    return
-                }
-
-                var index = 0
-                while index < pixelCount {
-                    defer { index += 1 }
-                    let pixelOffset = index * imageContextBytesPerPixel
-
-                    let rOld = Int16(oldBytes[pixelOffset])
-                    let gOld = Int16(oldBytes[pixelOffset + 1])
-                    let bOld = Int16(oldBytes[pixelOffset + 2])
-                    let aOld = Int16(oldBytes[pixelOffset + 3])
-
-                    let rNew = Int16(newBytes[pixelOffset])
-                    let gNew = Int16(newBytes[pixelOffset + 1])
-                    let bNew = Int16(newBytes[pixelOffset + 2])
-                    let aNew = Int16(newBytes[pixelOffset + 3])
-
-                    let rDiff = abs(rOld - rNew)
-                    let gDiff = abs(gOld - gNew)
-                    let bDiff = abs(bOld - bNew)
-                    let aDiff = abs(aOld - aNew)
-
-                    let maxDiff = max(rDiff, gDiff, bDiff, aDiff)
-                    diffPixels[index] = UInt8(maxDiff)
-                }
-            }
-        }
-
-        let outputCgImage: CGImage? = diffBytes.withUnsafeMutableBytes { diffPtr in
-            var diffBuffer = vImage_Buffer(
-                data: diffPtr.baseAddress,
-                height: vImagePixelCount(height),
-                width: vImagePixelCount(width),
-                rowBytes: width
-            )
-
-            do {
-                var normalizedBuffer = try vImage_Buffer(
-                    width: width,
-                    height: height,
-                    bitsPerPixel: UInt32(imageContextBitsPerComponent)
-                )
-                defer { normalizedBuffer.free() }
-
-                let error = vImageContrastStretch_Planar8(
-                    &diffBuffer,
-                    &normalizedBuffer,
-                    vImage_Flags(kvImageNoFlags)
-                )
-
-                let buffer = error == kvImageNoError ? normalizedBuffer : diffBuffer
-
-                return try buffer.createCGImage(format: outputFormat)
-            } catch {
-                return nil
-            }
-        }
-
-        guard let outputCgImage else {
-            return nil
-        }
-
-        return UIImage(cgImage: outputCgImage, scale: scale, orientation: new.imageOrientation)
-    }
-#endif
-
-#if os(iOS) || os(tvOS) || os(watchOS)
-    import Accelerate.vImage
 #endif

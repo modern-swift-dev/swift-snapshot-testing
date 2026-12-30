@@ -2,13 +2,61 @@
     import Accelerate
     import CoreGraphics
     import Foundation
+    #if os(macOS)
+        import AppKit
+    #else
+        import UIKit
+    #endif
+
+    /// Compares two images of any size.
+    ///
+    /// - Returns: A failure message and the images to attach to it, or `nil` if the images match.
+    @MainActor func diffImages(
+        _ old: Image, _ new: Image, options: ImageSnapshotOptions
+    ) -> (String, [DiffAttachment])? {
+        if let message = options.invalidPrecisionMessage {
+            return (message, [])
+        }
+        guard let oldCGImage = old.cgImage else {
+            return ("Reference image has no content.", [])
+        }
+        guard let newCGImage = new.cgImage else {
+            return ("Newly-taken snapshot has no content.", [])
+        }
+        // NB: Encode the new image at most once; comparison and failure artifacts share it.
+        lazy var newPNGData = pngData(new)
+        func reloadedNew() -> CGImage? {
+            Image(data: newPNGData)?.cgImage
+        }
+        let message: String? = if (oldCGImage.width, oldCGImage.height) != (newCGImage.width, newCGImage.height) {
+            """
+            Newly-taken snapshot (\(newCGImage.width)x\(newCGImage.height) pixels at scale \(new.scale)) \
+            does not match reference (\(oldCGImage.width)x\(oldCGImage.height) pixels at scale \(old.scale)).
+            """
+        } else {
+            compare(oldCGImage, newCGImage, reloadedNew: reloadedNew, options: options)
+        }
+        guard let message else {
+            return nil
+        }
+        var attachments = [
+            DiffAttachment.data(pngData(old), name: "reference.png"),
+            DiffAttachment.data(newPNGData, name: "failure.png")
+        ]
+        if let difference = differenceImage(oldCGImage, reloadedNew() ?? newCGImage) {
+            attachments.append(
+                .data(pngData(platformImage(difference, comparing: old, with: new)), name: "difference.png")
+            )
+        }
+        return (message, attachments)
+    }
 
     /// Compares two images of the same size.
     ///
     /// - Parameter reloadedNew: Returns the new image after encoding it as PNG and decoding it again.
     ///   This changes some translucent pixels, just like it changed them in the reference.
     /// - Returns: A failure message, or `nil` if the images match.
-    func compare(
+    @MainActor private func compare(
         _ old: CGImage,
         _ new: CGImage,
         reloadedNew: () -> CGImage?,
@@ -44,12 +92,7 @@
                     return "Image data could not be normalized."
                 }
                 return perceptuallyCompare(
-                    oldContext,
-                    newContext,
-                    in: perceptualSpace,
-                    tolerance: space.tolerance,
-                    pixelPrecision: options.precision,
-                    perceptualPrecision: options.perceptualPrecision
+                    oldContext, newContext, in: perceptualSpace, tolerance: space.tolerance, options: options
                 )
             }
         #endif
@@ -192,18 +235,72 @@
     }
 
     /// Draws an image into a context with 8-bit premultiplied RGBA components and no padding between rows.
-    func context(for image: CGImage, in colorSpace: CGColorSpace) -> CGContext? {
+    ///
+    /// - Parameter size: The size of the context in pixels, or `nil` to use the size of the image. The
+    ///   image is drawn at the top left.
+    private func context(
+        for image: CGImage, in colorSpace: CGColorSpace, size: (width: Int, height: Int)? = nil
+    ) -> CGContext? {
+        let (width, height) = size ?? (image.width, image.height)
         let context = CGContext(
             data: nil,
-            width: image.width,
-            height: image.height,
+            width: width,
+            height: height,
             bitsPerComponent: 8,
-            bytesPerRow: image.width * 4,
+            bytesPerRow: width * 4,
             space: colorSpace,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         )
-        context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        context?.draw(
+            image, in: CGRect(x: 0, y: height - image.height, width: image.width, height: image.height)
+        )
         return context
+    }
+
+    /// Returns a gray image of the pixels that differ. Pixels that are the same are black.
+    ///
+    /// Every other pixel is clearly brighter, also if it differs only a little or only in its opacity.
+    /// If the images have different sizes, the pixels that only one of them has differ in their opacity.
+    private func differenceImage(_ old: CGImage, _ new: CGImage) -> CGImage? {
+        let space = ComparisonColorSpace(old, new)
+        let size = (width: max(old.width, new.width), height: max(old.height, new.height))
+        guard let oldContext = context(for: old, in: space.colorSpace, size: size),
+              let newContext = context(for: new, in: space.colorSpace, size: size),
+              let differenceContext = CGContext(
+                  data: nil,
+                  width: size.width,
+                  height: size.height,
+                  bitsPerComponent: 8,
+                  bytesPerRow: size.width,
+                  space: .named(CGColorSpace.linearGray),
+                  bitmapInfo: CGImageAlphaInfo.none.rawValue
+              ),
+              let oldBytes = oldContext.data?.assumingMemoryBound(to: UInt8.self),
+              let newBytes = newContext.data?.assumingMemoryBound(to: UInt8.self),
+              let differences = differenceContext.data?.assumingMemoryBound(to: UInt8.self) else {
+            return nil
+        }
+        return withExtendedLifetime((oldContext, newContext)) {
+            let pixelCount = size.width * size.height
+            // NB: Work in chunks that fit in the processor's cache. Most chunks are the same in both images.
+            let chunkSize = 16384
+            for start in stride(from: 0, to: pixelCount, by: chunkSize) {
+                let count = min(chunkSize, pixelCount - start)
+                let oldChunk = oldBytes + start * 4
+                let newChunk = newBytes + start * 4
+                guard memcmp(oldChunk, newChunk, count * 4) != 0 else {
+                    (differences + start).update(repeating: 0, count: count)
+                    continue
+                }
+                let largest = largestDifferences(oldChunk, newChunk, count: count, tolerance: space.tolerance)
+                // A difference of 0 stays black, and all other ones are scaled to 64 ... 255.
+                let brightness = vDSP.threshold(
+                    vDSP.add(64, vDSP.multiply(191 / 255, largest)), to: 64.5, with: .zeroFill
+                )
+                vDSP_vfixu8(brightness, 1, differences + start, 1, vDSP_Length(count))
+            }
+            return differenceContext.makeImage()
+        }
     }
 
     /// Converts an extended-range image to 16-bit Display P3. Encoding it as PNG clips its colors to sRGB.
@@ -223,6 +320,36 @@
         }
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         return context.makeImage() ?? image
+    }
+
+    /// Blends an image with white, and removes its alpha channel.
+    func opaqueImage(_ image: CGImage) throws -> CGImage {
+        let colorSpace = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
+            ?? CGColorSpaceCreateDeviceRGB()
+        // NB: Contexts do not support RGB colors with fewer than 8 bits per component.
+        let hasLowBitDepth = image.bitsPerComponent < 8
+        let bitmapInfo = CGBitmapInfo(
+            rawValue: (hasLowBitDepth ? 0 : image.bitmapInfo.rawValue & ~CGBitmapInfo.alphaInfoMask.rawValue)
+                | CGImageAlphaInfo.noneSkipLast.rawValue
+        )
+        guard let context = CGContext(
+            data: nil,
+            width: image.width,
+            height: image.height,
+            bitsPerComponent: hasLowBitDepth ? 8 : image.bitsPerComponent,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo.rawValue
+        ) else {
+            throw SnapshotError("Could not create an opaque image context.")
+        }
+        context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard let opaqueImage = context.makeImage() else {
+            throw SnapshotError("Could not create an opaque image.")
+        }
+        return opaqueImage
     }
 
     /// Returns the largest difference between two components of every pixel. Differences up to
@@ -301,7 +428,7 @@
 #endif
 
 #if os(iOS) || os(tvOS) || os(macOS)
-    /// The color spaces that ``perceptuallyCompare(_:_:in:tolerance:pixelPrecision:perceptualPrecision:)`` supports.
+    /// The color spaces that ``perceptuallyCompare(_:_:in:tolerance:options:)`` supports.
     /// They encode components with the same transfer function.
     private enum PerceptualColorSpace {
         case sRGB
@@ -348,14 +475,13 @@
         _ new: CGContext,
         in space: PerceptualColorSpace,
         tolerance: Int,
-        pixelPrecision: Float,
-        perceptualPrecision: Float
+        options: ImageSnapshotOptions
     ) -> String? {
         guard let oldData = old.data, let newData = new.data else {
             return "Newly-taken snapshot's data could not be processed."
         }
         // NB: The difference of two saturated colors can be larger than 100.
-        let threshold = perceptualPrecision == 0 ? .infinity : (1 - perceptualPrecision) * 100
+        let threshold = options.perceptualPrecision == 0 ? .infinity : (1 - options.perceptualPrecision) * 100
         let pixelCount = old.width * old.height
         // NB: Work in chunks that fit in the processor's cache. Most chunks are the same in both images.
         let chunkSize = 16384
@@ -397,15 +523,15 @@
         }
         let (differentPixelCount, maximumDeltaE) = result.withLock { $0 }
 
-        guard !isPrecise(pixelPrecision, differentCount: differentPixelCount, of: pixelCount) else {
+        guard !isPrecise(options.precision, differentCount: differentPixelCount, of: pixelCount) else {
             return nil
         }
         let actualPixelPrecision = 1 - Double(differentPixelCount) / Double(pixelCount)
         // The actual perceptual precision is the perceptual precision of the pixel with the highest delta E.
         let minimumPerceptualPrecision = 1 - min(maximumDeltaE / 100, 1)
         return """
-        The percentage of pixels that match \(actualPixelPrecision) is less than required \(pixelPrecision)
-        The lowest perceptual color precision \(minimumPerceptualPrecision) is less than required \(perceptualPrecision)
+        The percentage of pixels that match \(actualPixelPrecision) is less than required \(options.precision)
+        The lowest perceptual color precision \(minimumPerceptualPrecision) is less than required \(options.perceptualPrecision)
         """
     }
 

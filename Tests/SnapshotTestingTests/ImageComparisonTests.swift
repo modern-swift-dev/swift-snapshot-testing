@@ -281,6 +281,139 @@
             }
         }
 
+        @MainActor func testSizeMismatchReportsPixelsAndScale() throws {
+            let image = try image([255, 255, 255], width: 4, height: 2)
+            let largeImage = try self.image([255, 255, 255], width: 8, height: 4)
+            #if os(macOS)
+                let scaledImage = largeImage
+                scaledImage.size = image.size
+            #else
+                let scaledImage = UIImage(cgImage: try XCTUnwrap(largeImage.cgImage), scale: 2, orientation: .up)
+            #endif
+            XCTAssertEqual(scaledImage.size, image.size)
+            XCTAssertEqual(
+                message(image, scaledImage, .init()),
+                """
+                Newly-taken snapshot (8x4 pixels at scale 2.0) does not match reference (4x2 pixels at scale 1.0).
+                """
+            )
+        }
+
+        @MainActor func testDifferenceImageShowsEveryChangedPixel() throws {
+            /// Every image has a row of pixels, and the first one is the same in both images.
+            func row(_ pixels: [[CGFloat]]) throws -> PlatformImage {
+                try drawnImage(width: pixels.count, height: 1) { context in
+                    for (index, pixel) in pixels.enumerated() {
+                        context.setFillColor(red: pixel[0] / 255, green: pixel[1] / 255, blue: pixel[2] / 255, alpha: pixel[3])
+                        context.fill(CGRect(x: index, y: 0, width: 1, height: 1))
+                    }
+                }
+            }
+            let white: [CGFloat] = [255, 255, 255, 1]
+            let cases: [(name: String, old: [[CGFloat]], new: [[CGFloat]])] = [
+                ("one small change", [white, white], [white, [254, 255, 255, 1]]),
+                ("a small and a large change", [white, white, white], [white, [255, 254, 255, 1], [0, 0, 0, 1]]),
+                ("only alpha", [white, [0, 0, 0, 1], [0, 0, 0, 1]], [white, [0, 0, 0, 0.5], [0, 0, 0, 0]]),
+                ("a larger new image", [white], [white, white, [0, 0, 0, 1]]),
+                ("a larger reference", [white, white, [0, 0, 0, 1]], [white])
+            ]
+            for (name, old, new) in cases {
+                for options in [ImageSnapshotOptions(), .init(perceptualPrecision: 0.999)] {
+                    let result = try XCTUnwrap(
+                        Diffing<PlatformImage>.image(options: options).diffV2(row(old), row(new)), name
+                    )
+                    let pixels = try differenceImagePixels(result.1)
+                    XCTAssertEqual(pixels.count, max(old.count, new.count), name)
+                    XCTAssertEqual(pixels.first, 0, name)
+                    // A darker gray is hard to tell from black.
+                    XCTAssertTrue(pixels.dropFirst().allSatisfy { $0 > 100 }, "\(name): \(pixels)")
+                }
+            }
+
+            // Images in different color spaces.
+            for perceptualPrecision: Float in [1, 0.9999] {
+                let result = try XCTUnwrap(
+                    Diffing<PlatformImage>.image(options: .init(perceptualPrecision: perceptualPrecision)).diffV2(
+                        image([200, 80, 60], width: 2, height: 1),
+                        image([190, 90, 70], in: CGColorSpace.displayP3, width: 2, height: 1)
+                    )
+                )
+                XCTAssertTrue(try differenceImagePixels(result.1).allSatisfy { $0 > 100 })
+            }
+
+            // All pixels changed by the same amount.
+            let result = try XCTUnwrap(
+                Diffing<PlatformImage>.image.diffV2(row([white, white]), row([[250, 255, 255, 1], [250, 255, 255, 1]]))
+            )
+            XCTAssertTrue(try differenceImagePixels(result.1).allSatisfy { $0 > 100 })
+        }
+
+        @MainActor func testLowBitDepthImagesCanBeOpaque() throws {
+            for bitsPerComponent in [1, 2, 4] {
+                // Alternates between black and white pixels.
+                let row: UInt8 = [1: 0b0101_0101, 2: 0b0011_0011, 4: 0b0000_1111][bitsPerComponent, default: 0]
+                let provider = try XCTUnwrap(CGDataProvider(data: Data([row]) as CFData))
+                let lowDepthImage = try XCTUnwrap(CGImage(
+                    width: 8 / bitsPerComponent,
+                    height: 1,
+                    bitsPerComponent: bitsPerComponent,
+                    bitsPerPixel: bitsPerComponent,
+                    bytesPerRow: 1,
+                    space: CGColorSpaceCreateDeviceGray(),
+                    bitmapInfo: [],
+                    provider: provider,
+                    decode: nil,
+                    shouldInterpolate: false,
+                    intent: .defaultIntent
+                ))
+                let expected = try drawnImage(width: 8 / bitsPerComponent, height: 1) { context in
+                    for x in 0 ..< context.width {
+                        context.setFillColor(gray: CGFloat(x % 2), alpha: 1)
+                        context.fill(CGRect(x: x, y: 0, width: 1, height: 1))
+                    }
+                }
+                #if os(macOS)
+                    let image = NSImage(cgImage: lowDepthImage, size: NSSize(width: 0.5, height: 0.5))
+                #else
+                    let image = UIImage(cgImage: lowDepthImage)
+                #endif
+                let opaqueImage = try snapshotImage(of: image, as: .image(isOpaque: true))
+                XCTAssertNil(message(expected, opaqueImage, .init()), "\(bitsPerComponent)")
+            }
+        }
+
+        #if os(macOS)
+            @MainActor func testImageWithoutContentFails() throws {
+                let emptyImage = NSImage()
+                let image = try image([255, 255, 255])
+                XCTAssertEqual(message(image, emptyImage, .init()), "Newly-taken snapshot has no content.")
+                XCTAssertEqual(message(emptyImage, image, .init()), "Reference image has no content.")
+                for isOpaque in [false, true] {
+                    XCTAssertEqual(
+                        verifySnapshot(of: emptyImage, as: .image(isOpaque: isOpaque)), "The image has no content."
+                    )
+                }
+            }
+        #else
+            @MainActor func testCoreImageBackedImageMatchesItsReference() throws {
+                func image(_ color: CIColor, scale: CGFloat = 2) -> UIImage {
+                    let extent = CGRect(x: 0, y: 0, width: 8, height: 4)
+                    return UIImage(ciImage: CIImage(color: color).cropped(to: extent), scale: scale, orientation: .up)
+                }
+                let diffing = Diffing<UIImage>.image(scale: 2)
+                for color in [CIColor.green, CIColor(red: 0.2, green: 0.4, blue: 0.6, alpha: 0.5)] {
+                    let new = image(color)
+                    XCTAssertNil(new.cgImage)
+                    let reference = diffing.fromData(diffing.toData(new))
+                    XCTAssertEqual(reference.size, CGSize(width: 4, height: 2))
+                    XCTAssertNil(diffing.diffV2(reference, new)?.0)
+                    XCTAssertNotNil(diffing.diffV2(reference, image(.red)))
+                }
+                let green = try self.image([0, 255, 0], width: 8, height: 4)
+                XCTAssertNil(message(green, image(.green, scale: 1), .init()))
+            }
+        #endif
+
         @MainActor func testMemoryStaysFlatOverManyComparisons() throws {
             let old = try image([255, 255, 255], width: 1000, height: 1000)
             let new = try image([255, 255, 255], width: 1000, height: 1000, changedPixels: 100)
@@ -302,6 +435,15 @@
             _ options: ImageSnapshotOptions
         ) -> String? {
             Diffing<PlatformImage>.image(options: options).diffV2(old, new)?.0
+        }
+
+        /// Returns the brightness of every pixel in the difference image, from 0 to 255.
+        private func differenceImagePixels(_ attachments: [DiffAttachment]) throws -> [UInt8] {
+            guard case let .data(data, "difference.png")? = attachments.last else {
+                XCTFail("Expected a difference image.")
+                return []
+            }
+            return try pixels(of: XCTUnwrap(PlatformImage(data: data))).joined().map { $0[0] }
         }
 
         /// An image filled with 8-bit components, whose first pixels in the top row are black.
