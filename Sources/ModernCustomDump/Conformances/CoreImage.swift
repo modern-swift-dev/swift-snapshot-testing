@@ -56,7 +56,7 @@
                 case .unpremultiplied:
                     "CIRenderDestinationAlphaMode.unpremultiplied"
                 @unknown default:
-                    "CIRenderDestinationAlphaMode.(@unknown default, rawValue: \(self.rawValue)"
+                    "CIRenderDestinationAlphaMode.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
     }

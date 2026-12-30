@@ -92,7 +92,7 @@
                         case .selected:
                             "UIControl.State.selected"
                         default:
-                            "UIControl.State(rawValue: \(self.rawValue))"
+                            "UIControl.State(rawValue: \(self.rawValue.rawValue))"
                     }
                 }
             }

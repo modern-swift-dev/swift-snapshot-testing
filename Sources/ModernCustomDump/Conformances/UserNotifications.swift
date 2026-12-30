@@ -1,9 +1,10 @@
 #if canImport(UserNotifications)
     public import UserNotifications
 
-    #if os(iOS) || os(watchOS)
+    #if !os(macOS) && !os(tvOS)
         private let legacyAnnouncement = UNAuthorizationOptions(rawValue: 1 << 7)
     #endif
+    private let legacyTimeSensitive = UNAuthorizationOptions(rawValue: 1 << 8)
     private let legacyAlert = UNNotificationPresentationOptions(rawValue: 1 << 2)
 
     @available(iOS 10, macOS 10.14, *)
@@ -38,7 +39,7 @@
                     switch self.rawValue {
                         case .alert:
                             "UNAuthorizationOptions.alert"
-                        #if os(iOS) || os(watchOS)
+                        #if !os(macOS) && !os(tvOS)
                             case legacyAnnouncement:
                                 "UNAuthorizationOptions.announcement"
                         #endif
@@ -54,8 +55,10 @@
                             "UNAuthorizationOptions.provisional"
                     case .sound:
                             "UNAuthorizationOptions.sound"
+                    case legacyTimeSensitive:
+                            "UNAuthorizationOptions.timeSensitive"
                     default:
-                            "UNAuthorizationOptions(rawValue: \(self.rawValue))"
+                            "UNAuthorizationOptions(rawValue: \(self.rawValue.rawValue))"
                     }
                     // swiftlint:enable switch_case_alignment
                 }
@@ -66,7 +69,7 @@
             var allCases: [UNAuthorizationOptions] = [
                 .alert
             ]
-            #if os(iOS) || os(watchOS)
+            #if !os(macOS) && !os(tvOS)
                 allCases.append(legacyAnnouncement)
             #endif
             allCases.append(contentsOf: [
@@ -75,7 +78,8 @@
                 .criticalAlert,
                 .providesAppNotificationSettings,
                 .provisional,
-                .sound
+                .sound,
+                legacyTimeSensitive
             ])
             for option in allCases where options.contains(option) {
                 children.append(.init(rawValue: option))
@@ -114,26 +118,24 @@
         }
     }
 
-    #if !os(macOS) && !targetEnvironment(macCatalyst)
-        @available(iOS 15, macOS 12, tvOS 15, watchOS 8, *) extension UNNotificationInterruptionLevel: CustomDumpStringConvertible {
-            /// The qualified case name, such as `UNNotificationInterruptionLevel.passive`. A case
-            /// unknown to the library is shown with its raw value.
-            public var customDumpDescription: String {
-                switch self {
-                    case .active:
-                        "UNNotificationInterruptionLevel.active"
-                    case .critical:
-                        "UNNotificationInterruptionLevel.critical"
-                    case .passive:
-                        "UNNotificationInterruptionLevel.passive"
-                    case .timeSensitive:
-                        "UNNotificationInterruptionLevel.timeSensitive"
-                    @unknown default:
-                        "UNNotificationInterruptionLevel.(@unknown default, rawValue: \(self.rawValue))"
-                }
+    @available(iOS 15, macOS 12, tvOS 15, watchOS 8, *) extension UNNotificationInterruptionLevel: CustomDumpStringConvertible {
+        /// The qualified case name, such as `UNNotificationInterruptionLevel.passive`. A case
+        /// unknown to the library is shown with its raw value.
+        public var customDumpDescription: String {
+            switch self {
+                case .active:
+                    "UNNotificationInterruptionLevel.active"
+                case .critical:
+                    "UNNotificationInterruptionLevel.critical"
+                case .passive:
+                    "UNNotificationInterruptionLevel.passive"
+                case .timeSensitive:
+                    "UNNotificationInterruptionLevel.timeSensitive"
+                @unknown default:
+                    "UNNotificationInterruptionLevel.(@unknown default, rawValue: \(self.rawValue))"
             }
         }
-    #endif
+    }
 
     @available(iOS 10, macOS 10.14, tvOS 10, watchOS 3, *) extension UNNotificationPresentationOptions: CustomDumpReflectable {
         /// Dumps the set as the names of the options it contains, including the deprecated `alert`.
@@ -158,7 +160,7 @@
                     if self.rawValue == .sound {
                         return "UNNotificationPresentationOptions.sound"
                     }
-                    return "UNNotificationPresentationOptions(rawValue: \(self.rawValue))"
+                    return "UNNotificationPresentationOptions(rawValue: \(self.rawValue.rawValue))"
                 }
             }
 

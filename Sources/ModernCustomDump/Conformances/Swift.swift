@@ -7,20 +7,18 @@ extension Character: CustomDumpRepresentable {
     }
 }
 
-#if os(iOS) || os(macOS) || os(tvOS) || os(watchOS)
-    @available(macOS 13, iOS 16, watchOS 9, tvOS 16, *) extension Duration: CustomDumpStringConvertible {
-        /// The duration in spelled-out units for the current locale, such as `1 hour, 1 minute, 1
-        /// second, 500 milliseconds`.
-        public var customDumpDescription: String {
-            self.formatted(
-                .units(
-                    allowed: [.days, .hours, .minutes, .seconds, .milliseconds, .microseconds, .nanoseconds],
-                    width: .wide
-                )
+extension Duration: CustomDumpStringConvertible {
+    /// The duration in spelled-out units for the current locale, such as `1 hour, 1 minute, 1
+    /// second, 500 milliseconds`.
+    public var customDumpDescription: String {
+        self.formatted(
+            .units(
+                allowed: [.days, .hours, .minutes, .seconds, .milliseconds, .microseconds, .nanoseconds],
+                width: .wide
             )
-        }
+        )
     }
-#endif
+}
 
 extension ObjectIdentifier: CustomDumpStringConvertible {
     /// The identifier's `debugDescription` with the address's leading zeros removed.

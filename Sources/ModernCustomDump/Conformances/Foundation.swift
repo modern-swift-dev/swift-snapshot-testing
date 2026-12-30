@@ -4,14 +4,12 @@ public import Foundation
     public import FoundationNetworking
 #endif
 
-#if !targetEnvironment(macCatalyst) && (os(iOS) || os(tvOS) || os(watchOS))
-    @available(iOS 15, macOS 12, tvOS 15, watchOS 8, *) extension AttributedString: CustomDumpRepresentable {
-        /// Dumps only the characters, as a string. Attributes are not shown.
-        public var customDumpValue: Any {
-            NSAttributedString(self).string
-        }
+extension AttributedString: CustomDumpRepresentable {
+    /// Dumps only the characters, as a string. Attributes are not shown.
+    public var customDumpValue: Any {
+        String(self.characters)
     }
-#endif
+}
 
 extension Calendar: CustomDumpReflectable {
     /// Dumps the identifier, locale, time zone, first weekday, and minimum days in the first week.
@@ -121,8 +119,8 @@ extension NSError: CustomDumpReflectable {
     }
 }
 
-// NB: `NSException` in unavailable on Linux
-#if os(iOS) || os(macOS) || os(tvOS) || os(watchOS)
+// NB: `NSException` is unavailable on Linux
+#if canImport(ObjectiveC)
     extension NSException: CustomDumpReflectable {
         /// Dumps the name, reason, and user info.
         public var customDumpMirror: Mirror {
@@ -146,8 +144,8 @@ extension NSExceptionName: CustomDumpStringConvertible {
     }
 }
 
-// NB: `NSExpression` in unavailable on Linux
-#if os(iOS) || os(macOS) || os(tvOS) || os(watchOS)
+// NB: `NSExpression` is unavailable on Linux
+#if canImport(ObjectiveC)
     extension NSExpression: CustomDumpStringConvertible {
         /// The expression's `debugDescription`.
         public var customDumpDescription: String {
@@ -228,7 +226,7 @@ extension NSString: CustomDumpRepresentable {
 extension NSTimeZone: CustomDumpRepresentable {
     /// Dumps the value as `TimeZone`.
     public var customDumpValue: Any {
-        #if os(iOS) || os(macOS) || os(tvOS) || os(watchOS)
+        #if canImport(ObjectiveC)
             self as TimeZone
         #else
             // NB: Cannot cast directly to `TimeZone` on Linux
@@ -258,7 +256,7 @@ extension NSURLQueryItem: CustomDumpRepresentable {
     }
 }
 
-#if FoundationNetworking && canImport(FoundationNetworking)
+#if canImport(ObjectiveC) || FoundationNetworking && canImport(FoundationNetworking)
     extension NSURLRequest: CustomDumpRepresentable {
         /// Dumps the value as `URLRequest`.
         public var customDumpValue: Any {
@@ -306,46 +304,52 @@ extension URL: CustomDumpStringConvertible {
     }
 }
 
-#if FoundationNetworking && canImport(FoundationNetworking)
+#if canImport(ObjectiveC)
     extension URLRequest.NetworkServiceType: CustomDumpStringConvertible {
         /// The qualified case name, such as `URLRequest.NetworkServiceType.video`. A case unknown
         /// to the library is shown with its raw value.
         public var customDumpDescription: String {
-            switch self { #if canImport(FoundationNetworking)
-                case .background:
-                    return "URLRequest.NetworkServiceType.background"
-                case .default:
-                    return "URLRequest.NetworkServiceType.default"
-                case .networkServiceTypeCallSignaling:
-                    return "URLRequest.NetworkServiceType.networkServiceTypeCallSignaling"
-                case .video:
-                    return "URLRequest.NetworkServiceType.video"
-                case .voice:
-                    return "URLRequest.NetworkServiceType.voice"
-                case .voip:
-                    return "URLRequest.NetworkServiceType.voip"
-                #else
+            switch self {
                 case .avStreaming:
-                    return "URLRequest.NetworkServiceType.avStreaming"
+                    "URLRequest.NetworkServiceType.avStreaming"
                 case .background:
-                    return "URLRequest.NetworkServiceType.background"
+                    "URLRequest.NetworkServiceType.background"
                 case .callSignaling:
-                    return "URLRequest.NetworkServiceType.callSignaling"
+                    "URLRequest.NetworkServiceType.callSignaling"
                 case .default:
-                    return "URLRequest.NetworkServiceType.default"
+                    "URLRequest.NetworkServiceType.default"
                 case .responsiveAV:
-                    return "URLRequest.NetworkServiceType.responsiveAV"
+                    "URLRequest.NetworkServiceType.responsiveAV"
                 case .responsiveData:
-                    return "URLRequest.NetworkServiceType.responsiveData"
+                    "URLRequest.NetworkServiceType.responsiveData"
                 case .video:
-                    return "URLRequest.NetworkServiceType.video"
+                    "URLRequest.NetworkServiceType.video"
                 case .voice:
-                    return "URLRequest.NetworkServiceType.voice"
+                    "URLRequest.NetworkServiceType.voice"
                 case .voip:
-                    return "URLRequest.NetworkServiceType.voip"
-                    @unknown default:
-                    return "URLRequest.NetworkServiceType.(@unknown default, rawValue: \(self.rawValue))"
-                #endif
+                    "URLRequest.NetworkServiceType.voip"
+                @unknown default:
+                    "URLRequest.NetworkServiceType.(@unknown default, rawValue: \(self.rawValue))"
+            }
+        }
+    }
+#elseif FoundationNetworking && canImport(FoundationNetworking)
+    extension URLRequest.NetworkServiceType: CustomDumpStringConvertible {
+        /// The qualified case name, such as `URLRequest.NetworkServiceType.video`.
+        public var customDumpDescription: String {
+            switch self {
+                case .background:
+                    "URLRequest.NetworkServiceType.background"
+                case .default:
+                    "URLRequest.NetworkServiceType.default"
+                case .networkServiceTypeCallSignaling:
+                    "URLRequest.NetworkServiceType.networkServiceTypeCallSignaling"
+                case .video:
+                    "URLRequest.NetworkServiceType.video"
+                case .voice:
+                    "URLRequest.NetworkServiceType.voice"
+                case .voip:
+                    "URLRequest.NetworkServiceType.voip"
             }
         }
     }

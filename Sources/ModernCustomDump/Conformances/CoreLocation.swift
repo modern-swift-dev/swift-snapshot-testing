@@ -75,7 +75,7 @@
 
     extension CLActivityType: CustomDumpStringConvertible {
         /// The qualified case name, such as `CLActivityType.fitness`. A case unknown to the library
-        /// is shown with its raw value. This includes `maritime`, which has no name here.
+        /// is shown with its raw value.
         public var customDumpDescription: String {
             switch self {
                 case .airborne:
@@ -88,6 +88,8 @@
                     "CLActivityType.fitness"
                 case .otherNavigation:
                     "CLActivityType.otherNavigation"
+                case .maritime:
+                    "CLActivityType.maritime"
                 @unknown default:
                     "CLActivityType.(@unknown default, rawValue: \(self.rawValue))"
             }

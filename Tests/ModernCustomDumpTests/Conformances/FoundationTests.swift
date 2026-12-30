@@ -8,7 +8,8 @@ import XCTest
 
 final class FoundationTests: XCTestCase {
     func testAttributedString() {
-        #if !targetEnvironment(macCatalyst) && (os(iOS) || os(tvOS) || os(watchOS))
+        // NB: The Markdown initializer is unavailable on Linux
+        #if canImport(ObjectiveC)
             let dump = String(customDumping: try? AttributedString(markdown: "Hello, **Blob**!"))
             expectNoDifference(
                 dump,
