@@ -219,6 +219,68 @@
             #endif
         }
 
+        @MainActor func testImageExactlyAtRequiredPrecisionMatches() throws {
+            // The percentage of different pixels, and the precision that accepts just as many.
+            let cases: [(percentage: Int, precision: Float)] = [
+                (1, 0.99), (2, 0.98), (3, 0.97), (5, 0.95), (10, 0.9), (50, 0.5)
+            ]
+            for (width, height) in [(10, 10), (100, 30), (1000, 100)] {
+                // All four components of a transparent pixel differ from the ones of a white pixel.
+                let old = try image([255, 255, 255], width: width, height: height)
+                func new(differentPixels: Int) throws -> PlatformImage {
+                    try drawnImage(width: width, height: height) { context in
+                        context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+                        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                        let rows = differentPixels / width
+                        context.clear(CGRect(x: 0, y: 0, width: width, height: rows))
+                        context.clear(CGRect(x: 0, y: rows, width: differentPixels % width, height: 1))
+                    }
+                }
+                for (percentage, precision) in cases {
+                    let atLimit = try new(differentPixels: width * height * percentage / 100)
+                    let belowLimit = try new(differentPixels: width * height * percentage / 100 + 1)
+                    for perceptualPrecision: Float in [1, 0.98] {
+                        let options = ImageSnapshotOptions(
+                            precision: precision, perceptualPrecision: perceptualPrecision
+                        )
+                        let description = "\(width)x\(height), \(options)"
+                        XCTAssertNil(message(old, atLimit, options), description)
+                        XCTAssertNotNil(message(old, belowLimit, options), description)
+                    }
+                }
+            }
+        }
+
+        @MainActor func testPrecisionOfZeroAcceptsAnyColor() throws {
+            // The CIE94 difference of blue and yellow is larger than the one of black and white.
+            let blue = try image([0, 0, 255])
+            for color: [CGFloat] in [[255, 255, 0], [0, 255, 0], [0, 0, 0], [255, 255, 255]] {
+                let color = try image(color)
+                XCTAssertNil(message(blue, color, .init(perceptualPrecision: 0)))
+                XCTAssertNil(message(blue, color, .init(precision: 0)))
+            }
+            XCTAssertNil(message(blue, try image([0, 0, 0], alpha: 0), .init(perceptualPrecision: 0)))
+        }
+
+        @MainActor func testInvalidPrecisionFails() throws {
+            let white = try image([255, 255, 255])
+            let black = try image([0, 0, 0])
+            for (value, description): (Float, String) in [
+                (.nan, "nan"), (-0.01, "-0.01"), (1.01, "1.01"), (.infinity, "inf"), (-.infinity, "-inf")
+            ] {
+                for new in [white, black] {
+                    XCTAssertEqual(
+                        message(white, new, .init(precision: value)),
+                        "The precision must be a number from 0 to 1, but it is \(description)."
+                    )
+                    XCTAssertEqual(
+                        message(white, new, .init(perceptualPrecision: value)),
+                        "The perceptual precision must be a number from 0 to 1, but it is \(description)."
+                    )
+                }
+            }
+        }
+
         @MainActor func testMemoryStaysFlatOverManyComparisons() throws {
             let old = try image([255, 255, 255], width: 1000, height: 1000)
             let new = try image([255, 255, 255], width: 1000, height: 1000, changedPixels: 100)

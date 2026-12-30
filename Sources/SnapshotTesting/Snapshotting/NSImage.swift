@@ -16,8 +16,11 @@
                 toData: { requirePNGData($0) },
                 fromDataOptional: { NSImage(data: $0) },
                 diffV2: { old, new in
+                    if let message = options.invalidPrecisionMessage {
+                        return (message, [])
+                    }
                     // NB: A test can compare many images before its own pool drains.
-                    autoreleasepool {
+                    return autoreleasepool {
                         // NB: Encode the new image at most once; comparison and failure artifacts share it.
                         var cachedNewPNGData: Data?
                         func newPNGData() -> Data? {
@@ -29,8 +32,7 @@
                         guard let message = compare(
                             old, new,
                             newPNGData: newPNGData,
-                            precision: options.precision,
-                            perceptualPrecision: options.perceptualPrecision
+                            options: options
                         ) else {
                             return nil
                         }
@@ -163,8 +165,7 @@
         _ old: NSImage,
         _ new: NSImage,
         newPNGData: () -> Data?,
-        precision: Float,
-        perceptualPrecision: Float
+        options: ImageSnapshotOptions
     ) -> String? {
         guard let oldCgImage = old.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             return "Reference image could not be loaded."
@@ -184,8 +185,7 @@
             reloadedNew: {
                 newPNGData().flatMap(NSImage.init(data:))?.cgImage(forProposedRect: nil, context: nil, hints: nil)
             },
-            precision: precision,
-            perceptualPrecision: perceptualPrecision
+            options: options
         )
     }
 

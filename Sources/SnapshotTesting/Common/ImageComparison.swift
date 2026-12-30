@@ -12,8 +12,7 @@
         _ old: CGImage,
         _ new: CGImage,
         reloadedNew: () -> CGImage?,
-        precision: Float,
-        perceptualPrecision: Float
+        options: ImageSnapshotOptions
     ) -> String? {
         var space = ComparisonColorSpace(old, new)
         if let oldContext = context(for: old, in: space.colorSpace),
@@ -37,7 +36,7 @@
             return nil
         }
         #if !os(watchOS)
-            if perceptualPrecision < 1 {
+            if options.perceptualPrecision < 1 {
                 let perceptualSpace = PerceptualColorSpace(space.colorSpace)
                 let isAlreadyConverted = space.colorSpace == perceptualSpace.colorSpace
                 guard let oldContext = isAlreadyConverted ? oldContext : context(for: old, in: perceptualSpace.colorSpace),
@@ -49,24 +48,34 @@
                     newContext,
                     in: perceptualSpace,
                     tolerance: space.tolerance,
-                    pixelPrecision: precision,
-                    perceptualPrecision: perceptualPrecision
+                    pixelPrecision: options.precision,
+                    perceptualPrecision: options.perceptualPrecision
                 )
             }
         #endif
-        if precision >= 1, space.tolerance == 0 {
+        if options.precision == 1, space.tolerance == 0 {
             return "Newly-taken snapshot does not match reference."
         }
         let componentCount = oldContext.width * oldContext.height * 4
         let differentCount = differentComponentCount(oldContext, newContext, tolerance: space.tolerance)
-        if precision >= 1 {
-            return differentCount == 0 ? nil : "Newly-taken snapshot does not match reference."
+        guard !isPrecise(options.precision, differentCount: differentCount, of: componentCount) else {
+            return nil
         }
-        if differentCount > Int((1 - precision) * Float(componentCount)) {
-            let actualPrecision = 1 - Float(differentCount) / Float(componentCount)
-            return "Actual image precision \(actualPrecision) is less than required \(precision)"
+        if options.precision == 1 {
+            return "Newly-taken snapshot does not match reference."
         }
-        return nil
+        let actualPrecision = 1 - Double(differentCount) / Double(componentCount)
+        return "Actual image precision \(actualPrecision) is less than required \(options.precision)"
+    }
+
+    /// Returns whether at least the `precision` share of all elements is the same.
+    ///
+    /// The actual share is rounded to a `Float`, just like the required one. 99 of 100 elements therefore
+    /// have a precision of exactly 0.99. One different element among millions has a precision of 1, so it
+    /// needs its own check.
+    private func isPrecise(_ precision: Float, differentCount: Int, of count: Int) -> Bool {
+        differentCount == 0
+            || (precision < 1 && Float(Double(count - differentCount) / Double(count)) >= precision)
     }
 
     /// The color space that the pixels of two images are converted to before they are compared.
@@ -345,7 +354,8 @@
         guard let oldData = old.data, let newData = new.data else {
             return "Newly-taken snapshot's data could not be processed."
         }
-        let threshold = (1 - perceptualPrecision) * 100
+        // NB: The difference of two saturated colors can be larger than 100.
+        let threshold = perceptualPrecision == 0 ? .infinity : (1 - perceptualPrecision) * 100
         let pixelCount = old.width * old.height
         // NB: Work in chunks that fit in the processor's cache. Most chunks are the same in both images.
         let chunkSize = 16384
@@ -387,10 +397,10 @@
         }
         let (differentPixelCount, maximumDeltaE) = result.withLock { $0 }
 
-        let actualPixelPrecision = 1 - Double(differentPixelCount) / Double(pixelCount)
-        guard actualPixelPrecision < Double(pixelPrecision) else {
+        guard !isPrecise(pixelPrecision, differentCount: differentPixelCount, of: pixelCount) else {
             return nil
         }
+        let actualPixelPrecision = 1 - Double(differentPixelCount) / Double(pixelCount)
         // The actual perceptual precision is the perceptual precision of the pixel with the highest delta E.
         let minimumPerceptualPrecision = 1 - min(maximumDeltaE / 100, 1)
         return """

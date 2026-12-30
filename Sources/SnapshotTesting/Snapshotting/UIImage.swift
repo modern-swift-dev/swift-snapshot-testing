@@ -26,8 +26,7 @@
             ///   - scale: The scale used when loading the reference image from disk. Defaults to `1`.
             static func image(options: ImageSnapshotOptions = .init(), scale: CGFloat? = nil) -> Diffing {
                 imageDiffing(
-                    precision: options.precision,
-                    perceptualPrecision: 1,
+                    options: options,
                     scale: scale,
                     orientationComparison: .ignored
                 )
@@ -52,8 +51,7 @@
                 orientationComparison: UIImage.OrientationComparison = .ignored
             ) -> Diffing {
                 imageDiffing(
-                    precision: options.precision,
-                    perceptualPrecision: options.perceptualPrecision,
+                    options: options,
                     scale: scale,
                     orientationComparison: orientationComparison
                 )
@@ -74,8 +72,7 @@
         #endif
 
         private static func imageDiffing(
-            precision: Float,
-            perceptualPrecision: Float,
+            options: ImageSnapshotOptions,
             scale: CGFloat?,
             orientationComparison: UIImage.OrientationComparison
         ) -> Diffing {
@@ -104,8 +101,11 @@
                 toData: toData,
                 fromDataOptional: { UIImage(data: $0, scale: imageScale) },
                 diffV2: { old, new in
+                    if let message = options.invalidPrecisionMessage {
+                        return (message, [])
+                    }
                     // NB: A test can compare many images before its own pool drains.
-                    autoreleasepool {
+                    return autoreleasepool {
                         var old = old
                         var new = new.size == .zero ? emptyImage() : new
                         switch orientationComparison {
@@ -131,8 +131,7 @@
                             old,
                             new,
                             newPNGData: newPNGData,
-                            precision: precision,
-                            perceptualPrecision: perceptualPrecision
+                            options: options
                         ) else {
                             return nil
                         }
@@ -321,8 +320,7 @@
         _ old: UIImage,
         _ new: UIImage,
         newPNGData: () -> Data?,
-        precision: Float,
-        perceptualPrecision: Float
+        options: ImageSnapshotOptions
     ) -> String? {
         guard let oldCgImage = old.cgImage else {
             return "Reference image could not be loaded."
@@ -340,8 +338,7 @@
             oldCgImage,
             newCgImage,
             reloadedNew: { newPNGData().flatMap(UIImage.init(data:))?.cgImage },
-            precision: precision,
-            perceptualPrecision: perceptualPrecision
+            options: options
         )
     }
 

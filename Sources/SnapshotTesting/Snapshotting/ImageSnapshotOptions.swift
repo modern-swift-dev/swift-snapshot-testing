@@ -1,6 +1,6 @@
 /// Options controlling image snapshot comparison.
 public struct ImageSnapshotOptions: Sendable {
-    /// The fraction of matching components required, from `0` to `1`.
+    /// The fraction of matching components required, from `0` to `1`. Any other value fails the comparison.
     ///
     /// Exact color comparison counts matching 8-bit RGBA components, including alpha. When perceptual
     /// comparison is enabled, this instead counts pixels whose color difference is within the
@@ -16,7 +16,8 @@ public struct ImageSnapshotOptions: Sendable {
     public var precision: Float
 
     #if !os(watchOS)
-        /// The perceptual color precision required for each pixel, from `0` to `1`.
+        /// The perceptual color precision required for each pixel, from `0` to `1`. Any other value fails
+        /// the comparison.
         /// Values below `1` enable perceptual comparison; `1` uses exact component comparison.
         ///
         /// The allowed CIE94 color difference is `(1 - perceptualPrecision) * 100`, where `100` is the
@@ -59,4 +60,19 @@ public struct ImageSnapshotOptions: Sendable {
             return copy
         }
     #endif
+
+    /// Why an image cannot be compared with these options, or `nil` if it can.
+    var invalidPrecisionMessage: String? {
+        // NB: This range does not contain NaN either.
+        let validPrecisions: ClosedRange<Float> = 0 ... 1
+        if !validPrecisions.contains(precision) {
+            return "The precision must be a number from 0 to 1, but it is \(precision)."
+        }
+        #if !os(watchOS)
+            if !validPrecisions.contains(perceptualPrecision) {
+                return "The perceptual precision must be a number from 0 to 1, but it is \(perceptualPrecision)."
+            }
+        #endif
+        return nil
+    }
 }
