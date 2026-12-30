@@ -309,6 +309,35 @@ final class InlineSnapshotTestingTests: BaseTestCase {
         }
     }
 
+    func testRunningTest() {
+        let initialState = inlineSnapshotState.withLock { state in
+            defer { state = [:] }
+            return state
+        }
+        defer { inlineSnapshotState.withLock { $0 = initialState } }
+
+        let file = File(path: #filePath)
+        let functions: [String] = [#function, "helper()"]
+        inlineSnapshotState.withLock {
+            $0[file] = functions.map {
+                InlineSnapshot(
+                    expected: nil,
+                    actual: "value",
+                    wasRecording: false,
+                    syntaxDescriptor: InlineSnapshotSyntaxDescriptor(),
+                    function: $0,
+                    line: 1,
+                    column: 1
+                )
+            }
+        }
+        addRunningTest(RunningTest(self))
+        XCTAssertEqual(
+            inlineSnapshotState.withLock { $0[file]?.map(\.enclosingTypes) },
+            [[["InlineSnapshotTestingTests"], ["BaseTestCase"]], []]
+        )
+    }
+
     #if canImport(Darwin)
         func testRecordFailed_IncorrectExpectation() {
             let initialInlineSnapshotState = inlineSnapshotState.withLock { $0 }

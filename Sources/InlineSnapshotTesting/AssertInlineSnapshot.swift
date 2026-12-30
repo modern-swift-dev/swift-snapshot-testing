@@ -2,7 +2,6 @@ import Foundation
 @_spi(Internals) import SnapshotTesting
 import SwiftParser
 import SwiftSyntax
-import SwiftSyntaxBuilder
 import XCTest
 
 /// Options that control inline snapshot assertions.
@@ -106,7 +105,8 @@ public struct InlineSnapshotAssertionOptions: Sendable {
                             syntaxDescriptor: options.syntaxDescriptor,
                             function: "\(function)",
                             line: line,
-                            column: column
+                            column: column,
+                            enclosingTypes: RunningTest.current?.types(declaring: "\(function)")
                         )
                     )
                 }
@@ -399,14 +399,15 @@ public struct InlineSnapshotSyntaxDescriptor: Hashable, Sendable {
         )
     }
 
-    fileprivate func contains(_ label: String) -> Bool {
+    func contains(_ label: String) -> Bool {
         self.trailingClosureLabel == label || self.deprecatedTrailingClosureLabels.contains(label)
     }
 }
 
 // MARK: - Private
 
-private let installTestObserver: Void = {
+@MainActor private let installTestObserver: Void = {
+    XCTestObservationCenter.shared.addTestObserver(InlineSnapshotTestObserver())
     atexit {
         writeInlineSnapshots()
     }
@@ -414,6 +415,11 @@ private let installTestObserver: Void = {
 
 @_spi(Internals) public struct File: Hashable, Sendable {
     public let path: StaticString
+
+    public init(path: StaticString) {
+        self.path = path
+    }
+
     public static func == (lhs: Self, rhs: Self) -> Bool {
         "\(lhs.path)" == "\(rhs.path)"
     }
@@ -432,6 +438,10 @@ private let installTestObserver: Void = {
     public var line: UInt
     public var column: UInt
 
+    /// The types that `function` can be declared in, from the outermost one to the innermost one. It is
+    /// `nil` until the test ends, and empty if the types are not known.
+    public var enclosingTypes: [[String]]?
+
     public init(
         expected: String?,
         actual: String?,
@@ -439,7 +449,8 @@ private let installTestObserver: Void = {
         syntaxDescriptor: InlineSnapshotSyntaxDescriptor,
         function: String,
         line: UInt,
-        column: UInt
+        column: UInt,
+        enclosingTypes: [[String]]? = nil
     ) {
         self.expected = expected
         self.actual = actual
@@ -448,35 +459,8 @@ private let installTestObserver: Void = {
         self.function = function
         self.line = line
         self.column = column
+        self.enclosingTypes = enclosingTypes
     }
-}
-
-/// The outcome of rewriting the inline snapshots of one source file.
-@_spi(Internals) public struct InlineSnapshotRewrite: Sendable {
-    /// The new source text.
-    public var source: String
-
-    /// The recordings that match no assertion in the source text.
-    public var unplaced: [InlineSnapshot]
-}
-
-/// Writes recordings into source text, without file access.
-@_spi(Internals) public func rewriteInlineSnapshots(
-    in source: String,
-    recordings: [InlineSnapshot]
-) -> InlineSnapshotRewrite {
-    let sourceFile = Parser.parse(source: source)
-    let snapshotRewriter = SnapshotRewriter(
-        snapshots: recordings.sorted {
-            $0.line != $1.line
-                ? $0.line < $1.line
-                : $0.syntaxDescriptor.trailingClosureOffset
-                < $1.syntaxDescriptor.trailingClosureOffset
-        },
-        sourceLocationConverter: SourceLocationConverter(fileName: "", tree: sourceFile)
-    )
-    let updatedSource = snapshotRewriter.visit(sourceFile).description
-    return InlineSnapshotRewrite(source: updatedSource, unplaced: snapshotRewriter.snapshots)
 }
 
 @_spi(Internals) public let inlineSnapshotState: LockIsolated<[File: [InlineSnapshot]]> = LockIsolated([:])
@@ -516,259 +500,13 @@ private final class TestSourceCache: @unchecked Sendable {
     }
 }
 
-private func writeInlineSnapshots() {
-    inlineSnapshotState.withLock { inlineSnapshotState in
-        defer { inlineSnapshotState.removeAll() }
-        for (file, snapshots) in inlineSnapshotState {
-            let line = snapshots.first?.line ?? 1
-            guard let source = try? String(contentsOfFile: "\(file.path)", encoding: .utf8) else {
-                fatalError("Couldn't load snapshot from disk", file: file.path, line: line)
-            }
-            let updatedSource = rewriteInlineSnapshots(in: source, recordings: snapshots).source
-            do {
-                if !source.utf8.elementsEqual(updatedSource.utf8) {
-                    try updatedSource.write(toFile: "\(file.path)", atomically: true, encoding: .utf8)
-                }
-            } catch {
-                fatalError("Threw error: \(error)", file: file.path, line: line)
-            }
-        }
-    }
-}
-
-private func firstTrailingClosureOffset(in arguments: LabeledExprListSyntax) -> Int {
+func firstTrailingClosureOffset(in arguments: LabeledExprListSyntax) -> Int {
     arguments
         .enumerated()
         .reversed()
         .prefix { $0.element.expression.is(ClosureExprSyntax.self) }
         .last?.offset
         ?? arguments.count
-}
-
-private final class SnapshotRewriter: SyntaxRewriter {
-    var function: String?
-    let indent: String
-    let line: UInt?
-    var newRecordings: [(snapshot: InlineSnapshot, line: UInt)] = []
-    var snapshots: [InlineSnapshot]
-    let sourceLocationConverter: SourceLocationConverter
-    let wasRecording: Bool
-
-    init(
-        snapshots: [InlineSnapshot],
-        sourceLocationConverter: SourceLocationConverter
-    ) {
-        self.line = snapshots.first?.line
-        self.wasRecording = snapshots.first?.wasRecording ?? false
-        self.indent = String(
-            sourceLocationConverter.sourceLines
-                .first { $0.first?.isWhitespace == true && $0.contains { !$0.isWhitespace } }?
-                .prefix { $0.isWhitespace }
-                ?? "    "
-        )
-        self.snapshots = snapshots
-        self.sourceLocationConverter = sourceLocationConverter
-    }
-
-    override func visit(_ functionCallExpr: FunctionCallExprSyntax) -> ExprSyntax {
-        let location = functionCallExpr.calledExpression
-            .endLocation(converter: self.sourceLocationConverter, afterTrailingTrivia: true)
-        let snapshots = self.snapshots.prefix { snapshot in
-            Int(snapshot.line) == location.line && Int(snapshot.column) == location.column
-        }
-
-        guard !snapshots.isEmpty else {
-            return super.visit(functionCallExpr)
-        }
-
-        defer { self.snapshots.removeFirst(snapshots.count) }
-
-        var functionCallExpr = functionCallExpr
-        // NB: Compare bytes, because strings with different Unicode characters can be equal.
-        for snapshot in snapshots where snapshot.expected.map({ Array($0.utf8) }) != snapshot.actual.map({ Array($0.utf8) }) {
-            self.function =
-                self.function
-                    ?? functionCallExpr.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text
-
-            let leadingTrivia = String(
-                self.sourceLocationConverter.sourceLines[Int(snapshot.line) - 1]
-                    .prefix(while: { $0 == " " || $0 == "\t" })
-            )
-            let delimiter = String(
-                repeating: "#", count: (snapshot.actual ?? "").hashCount(isMultiline: true)
-            )
-            let leadingIndent = leadingTrivia + self.indent
-            let snapshotLabel = TokenSyntax(
-                stringLiteral: snapshot.syntaxDescriptor.trailingClosureLabel
-            )
-            let snapshotClosure = snapshot.actual.map { actual in
-                ClosureExprSyntax(
-                    leftBrace: .leftBraceToken(trailingTrivia: .newline),
-                    statements: CodeBlockItemListSyntax {
-                        StringLiteralExprSyntax(
-                            leadingTrivia: Trivia(stringLiteral: leadingIndent),
-                            openingPounds: .rawStringPoundDelimiter(delimiter),
-                            openingQuote: .multilineStringQuoteToken(trailingTrivia: .newline),
-                            segments: [
-                                .stringSegment(
-                                    StringSegmentSyntax(
-                                        content: .stringSegment(
-                                            actual
-                                                .replacingOccurrences(of: "\r", with: #"\\#(delimiter)r"#)
-                                                .indenting(with: leadingIndent)
-                                        )
-                                    )
-                                )
-                            ],
-                            closingQuote: .multilineStringQuoteToken(
-                                leadingTrivia: .newline + Trivia(stringLiteral: leadingIndent)
-                            ),
-                            closingPounds: .rawStringPoundDelimiter(delimiter)
-                        )
-                    },
-                    rightBrace: .rightBraceToken(
-                        leadingTrivia: .newline + Trivia(stringLiteral: leadingTrivia)
-                    )
-                )
-            }
-
-            let arguments = functionCallExpr.arguments
-            let trailingClosureOffset =
-                firstTrailingClosureOffset(in: arguments)
-                    + snapshot.syntaxDescriptor.trailingClosureOffset
-
-            let centeredTrailingClosureOffset = trailingClosureOffset - arguments.count
-
-            switch centeredTrailingClosureOffset {
-                case ..<0:
-                    let index = arguments.index(arguments.startIndex, offsetBy: trailingClosureOffset)
-                    if let snapshotClosure {
-                        functionCallExpr.arguments[index].label = snapshotLabel
-                        functionCallExpr.arguments[index].expression = ExprSyntax(snapshotClosure)
-                    } else {
-                        functionCallExpr.arguments.remove(at: index)
-                    }
-
-                case 0:
-                    if snapshot.wasRecording || functionCallExpr.trailingClosure == nil {
-                        functionCallExpr.rightParen?.trailingTrivia = .space
-                        let trailingClosureTrivia = functionCallExpr.trailingClosure?.trailingTrivia
-                        if let snapshotClosure {
-                            functionCallExpr.trailingClosure =
-                                if let trailingClosureTrivia, !trailingClosureTrivia.isEmpty {
-                                    snapshotClosure.with(
-                                        \.trailingTrivia, snapshotClosure.trailingTrivia + trailingClosureTrivia
-                                    )
-                                } else {
-                                    snapshotClosure
-                                }
-                        } else if !functionCallExpr.additionalTrailingClosures.isEmpty {
-                            let additionalTrailingClosure = functionCallExpr.additionalTrailingClosures.remove(
-                                at: functionCallExpr.additionalTrailingClosures.startIndex
-                            )
-                            functionCallExpr.trailingClosure =
-                                if let trailingClosureTrivia, !trailingClosureTrivia.isEmpty {
-                                    additionalTrailingClosure.closure.with(
-                                        \.trailingTrivia,
-                                        additionalTrailingClosure.closure.trailingTrivia + trailingClosureTrivia
-                                    )
-                                } else {
-                                    additionalTrailingClosure.closure
-                                }
-                        } else {
-                            functionCallExpr.rightParen?.trailingTrivia = ""
-                            functionCallExpr.trailingClosure = nil
-                        }
-                    } else {
-                        fatalError()
-                    }
-
-                case 1...:
-                    var newElement: MultipleTrailingClosureElementSyntax? {
-                        snapshotClosure.map { snapshotClosure in
-                            MultipleTrailingClosureElementSyntax(
-                                label: snapshotLabel,
-                                closure: snapshotClosure.with(
-                                    \.leadingTrivia, snapshotClosure.leadingTrivia + .space
-                                )
-                            )
-                        }
-                    }
-
-                    if !functionCallExpr.additionalTrailingClosures.isEmpty,
-                       let endIndex = functionCallExpr.additionalTrailingClosures.index(
-                           functionCallExpr.additionalTrailingClosures.endIndex,
-                           offsetBy: -1,
-                           limitedBy: functionCallExpr.additionalTrailingClosures.startIndex
-                       ),
-                       let index = functionCallExpr.additionalTrailingClosures.index(
-                           functionCallExpr.additionalTrailingClosures.startIndex,
-                           offsetBy: centeredTrailingClosureOffset - 1,
-                           limitedBy: endIndex
-                       ) {
-                        if snapshot.syntaxDescriptor.contains(
-                            functionCallExpr.additionalTrailingClosures[index].label.text
-                        ) {
-                            if snapshot.wasRecording {
-                                if let snapshotClosure {
-                                    functionCallExpr.additionalTrailingClosures[index].label = snapshotLabel
-                                    let trailingTrivia = functionCallExpr.additionalTrailingClosures[index].closure
-                                        .trailingTrivia
-                                    functionCallExpr.additionalTrailingClosures[index].closure =
-                                        if !trailingTrivia.isEmpty {
-                                            snapshotClosure.with(
-                                                \.trailingTrivia, snapshotClosure.trailingTrivia + trailingTrivia
-                                            )
-                                        } else {
-                                            snapshotClosure
-                                        }
-                                } else {
-                                    functionCallExpr.additionalTrailingClosures.remove(at: index)
-                                }
-                            }
-                        } else if let newElement,
-                                  snapshot.wasRecording || index == functionCallExpr.additionalTrailingClosures.endIndex {
-                            functionCallExpr.additionalTrailingClosures.insert(
-                                newElement.with(\.trailingTrivia, .space),
-                                at: index
-                            )
-                        }
-                    } else if centeredTrailingClosureOffset >= 1, let newElement {
-                        if let index = functionCallExpr.additionalTrailingClosures.index(
-                            functionCallExpr.additionalTrailingClosures.endIndex,
-                            offsetBy: -1,
-                            limitedBy: functionCallExpr.additionalTrailingClosures.startIndex
-                        ) {
-                            functionCallExpr.additionalTrailingClosures[index].trailingTrivia = .space
-                        } else {
-                            functionCallExpr.trailingClosure?.trailingTrivia = .space
-                        }
-                        functionCallExpr.additionalTrailingClosures.append(newElement)
-                    } else {
-                        fatalError()
-                    }
-
-                default:
-                    fatalError()
-            }
-        }
-
-        removeEmptyArgumentParens(from: &functionCallExpr)
-
-        return ExprSyntax(functionCallExpr)
-    }
-
-    private func removeEmptyArgumentParens(from functionCallExpr: inout FunctionCallExprSyntax) {
-        guard functionCallExpr.arguments.isEmpty,
-              functionCallExpr.trailingClosure != nil,
-              functionCallExpr.leftParen != nil,
-              functionCallExpr.rightParen != nil else {
-            return
-        }
-        functionCallExpr.leftParen = nil
-        functionCallExpr.rightParen = nil
-        functionCallExpr.calledExpression.trailingTrivia = .space
-    }
 }
 
 private final class SnapshotVisitor: SyntaxVisitor {
@@ -840,7 +578,7 @@ private final class SnapshotVisitor: SyntaxVisitor {
     }
 }
 
-private extension String {
+extension String {
     func indenting(by count: Int) -> String {
         self.indenting(with: String(repeating: " ", count: count))
     }

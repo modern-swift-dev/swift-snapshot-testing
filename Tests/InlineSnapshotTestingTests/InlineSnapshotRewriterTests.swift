@@ -204,12 +204,13 @@
             misplaced.line = 3
             let result = rewrite(source, [misplaced])
             #expect(result.source == source)
-            #expect(result.unplaced == [misplaced])
+            #expect(result.unplaced == [UnplacedInlineSnapshot(recording: misplaced, reason: .assertionNotFound)])
         }
     }
 
-    func rewrite(_ source: String, _ recordings: [InlineSnapshot]) -> InlineSnapshotRewrite {
-        rewriteInlineSnapshots(in: source, recordings: recordings)
+    /// Rewrites source text that is what the test was built from, unless `changed` is true.
+    func rewrite(_ source: String, _ recordings: [InlineSnapshot], changed: Bool = false) -> InlineSnapshotRewrite {
+        rewriteInlineSnapshots(in: source, recordings: recordings, sourceChangedSinceBuild: changed)
     }
 
     /// A recording made by the call that follows `callee`, where the compiler reports `#line` and
