@@ -43,6 +43,16 @@
                 }
             }
 
+            @Test(.snapshots(record: .missing)) func `hidden Unicode difference fails`() {
+                withKnownIssue {
+                    assertInlineSnapshot(of: "Caf\u{E9}", as: .lines) {
+                        "Cafe\u{301}"
+                    }
+                } matching: { issue in
+                    issue.description.contains("@@ −1,1 +1,1 @@")
+                }
+            }
+
             @Test func `async inline snapshot`() async {
                 var value = "Loading"
                 Task { @MainActor in value = "Loaded" }

@@ -486,7 +486,7 @@ private func writeInlineSnapshots() {
             )
             let updatedSource = snapshotRewriter.visit(testSource.sourceFile).description
             do {
-                if testSource.source != updatedSource {
+                if !testSource.source.utf8.elementsEqual(updatedSource.utf8) {
                     try updatedSource.write(toFile: "\(file.path)", atomically: true, encoding: .utf8)
                 }
             } catch {
@@ -547,7 +547,8 @@ private final class SnapshotRewriter: SyntaxRewriter {
         defer { self.snapshots.removeFirst(snapshots.count) }
 
         var functionCallExpr = functionCallExpr
-        for snapshot in snapshots where snapshot.expected != snapshot.actual {
+        // NB: Compare bytes, because strings with different Unicode characters can be equal.
+        for snapshot in snapshots where snapshot.expected.map({ Array($0.utf8) }) != snapshot.actual.map({ Array($0.utf8) }) {
             self.function =
                 self.function
                     ?? functionCallExpr.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text
