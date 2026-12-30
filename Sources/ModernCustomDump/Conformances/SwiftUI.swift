@@ -40,54 +40,79 @@
 
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *) extension LocalizedStringKey: CustomDumpRepresentable {
         /// Dumps the string the key resolves to, with its arguments filled in, using the main
-        /// bundle's localization.
+        /// bundle's localization. `(Image)` and `(Text)` stand for arguments that cannot be shown,
+        /// such as an image or a text with a format style.
         public var customDumpValue: Any {
             self.formatted()
         }
 
-        private func formatted(
-            locale: Locale? = nil,
-            tableName: String? = nil,
-            bundle: Bundle? = nil,
-            comment: StaticString? = nil
-        ) -> String {
-            let children = Array(Mirror(reflecting: self).children)
-            guard children.count > 2, let key = children[0].value as? String else {
+        private func formatted() -> String {
+            let mirror = Mirror(reflecting: self)
+            guard let key = mirror.descendant("key") as? String,
+                  let arguments = mirror.descendant("arguments") else {
                 return String(describing: self)
             }
-            let arguments: [any CVarArg] = Array(Mirror(reflecting: children[2].value).children)
-                .compactMap {
-                    let children = Array(Mirror(reflecting: $0.value).children)
-                    guard !children.isEmpty else {
+            let format = NSLocalizedString(key, bundle: .main, value: "", comment: "")
+            // NB: Only the key of an interpolated string is a format, with `%%` for a percent sign.
+            guard mirror.descendant("hasFormatting") as? Bool ?? true else {
+                return format
+            }
+            return String(
+                format: format,
+                arguments: Mirror(reflecting: arguments).children.map { Self.formatArgument($0.value) }
+            )
+        }
+
+        /// Every argument needs a value, because the format reads them by their position.
+        private static func formatArgument(_ argument: Any) -> any CVarArg {
+            // `LocalizedStringKey.FormatArgument` differs depending on OS/platform.
+            let mirror = Mirror(reflecting: argument)
+            var (value, formatter): (Any?, Formatter?)
+            if let storage = mirror.descendant("storage") {
+                value = Mirror(reflecting: storage).children.first?.value
+                if let pair = value as? (Any, Formatter?) {
+                    (value, formatter) = pair
+                } else if let pair = value.map(Mirror.init(reflecting:)), pair.displayStyle == .tuple {
+                    value = pair.children.first?.value
+                }
+            } else {
+                value = mirror.children.first?.value
+                formatter = mirror.children.dropFirst().first?.value as? Formatter
+            }
+            guard let value else {
+                return "(Text)"
+            }
+            return formatter?.string(for: value) ?? (value as? any CVarArg) ?? text(of: value) ?? "(Text)"
+        }
+
+        /// The text that a value adds to a string, or `nil` when it cannot be shown.
+        private static func text(of value: Any) -> String? {
+            switch value {
+                case let value as String:
+                    return value
+                case let value as LocalizedStringKey:
+                    return value.formatted()
+                case let value as LocalizedStringResource:
+                    return String(localized: value)
+                case let value as AttributedString:
+                    return String(value.characters)
+                case is Image:
+                    return "(Image)"
+                case let value as Text:
+                    guard let storage = Mirror(reflecting: value).descendant("storage"),
+                          let content = Mirror(reflecting: storage).children.first?.value else {
                         return nil
                     }
-                    let value: Any
-                    let formatter: Formatter?
-                    // `LocalizedStringKey.FormatArgument` differs depending on OS/platform.
-                    if children[0].label == "storage" {
-                        guard let storage = Array(Mirror(reflecting: children[0].value).children).first?.value
-                            as? (Any, Formatter?) else {
-                            return nil
-                        }
-                        (value, formatter) = storage
-                    } else {
-                        guard children.count > 1 else {
-                            return nil
-                        }
-                        value = children[0].value
-                        formatter = children[1].value as? Formatter
+                    if let content = content as? String {
+                        return content
                     }
-                    return formatter?.string(for: value) ?? (value as? any CVarArg)
-                }
-
-            let format = NSLocalizedString(
-                key,
-                tableName: tableName,
-                bundle: bundle ?? .main,
-                value: "",
-                comment: comment.map(String.init) ?? ""
-            )
-            return String(format: format, locale: locale, arguments: arguments)
+                    let texts = Mirror(reflecting: content).children
+                        .filter { $0.label != "table" }
+                        .compactMap { text(of: $0.value) }
+                    return texts.isEmpty ? nil : texts.joined()
+                default:
+                    return nil
+            }
         }
     }
 #endif

@@ -28,530 +28,151 @@ import Foundation
 /// - Returns: A string describing any difference detected between values, or `nil` if no difference
 ///   is detected.
 public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String? {
-    var tracker = ObjectTracker()
+    guard !isMirrorEqual(lhs, rhs) else {
+        return nil
+    }
+    var differ = Differ(format: format)
+    var diff = differ.diff(lhs, rhs)
+    if diff.last == "\n" {
+        diff.removeLast()
+    }
+    return diff
+}
 
-    // swiftlint:disable:next cyclomatic_complexity
-    func diffHelp(
-        _ lhs: Any,
-        _ rhs: Any,
-        lhsName: String?,
-        rhsName: String?,
-        separator: Separator,
+/// Compares two values and everything in them with a list of steps instead of recursion, for the
+/// same reason as a dump.
+private struct Differ {
+    typealias Step = (inout Differ) -> Void
+    typealias Transform = (inout Differ, inout Mirror.Child, Int, _ isUnchanged: Bool) -> Void
+
+    let format: DiffFormat
+    private var tracker = ObjectTracker()
+    private var out = ""
+    /// What is left to do. The last step is the next one.
+    private var steps: [Step] = []
+
+    init(format: DiffFormat) {
+        self.format = format
+    }
+
+    mutating func diff(_ lhs: Any, _ rhs: Any) -> String {
+        start(ValuePair(lhs: lhs, rhs: rhs, separator: Separator(first: "", second: ""), indent: 0, isRoot: true))
+        while let step = steps.popLast() {
+            step(&self)
+        }
+        return out
+    }
+
+    /// Writes text with a marker in front of every line, and no line break after it.
+    private mutating func write(_ text: String, marker: String) {
+        out += text.indenting(with: marker + " ")
+    }
+
+    private mutating func dump(
+        _ value: Any,
+        name: String?,
+        nameSuffix: String = ":",
         indent: Int,
-        isRoot: Bool
+        isRoot: Bool,
+        maxDepth: Int = .max
     ) -> String {
-        let rhsName = rhsName ?? lhsName
-        guard !isMirrorEqual(lhs, rhs) else {
-            return _customDump(
-                lhs,
-                name: rhsName,
-                indent: indent,
-                isRoot: isRoot,
-                maxDepth: 0,
-                tracker: &tracker
-            )
-            .appending(separator.both)
-            .indenting(with: format.both + " ")
-        }
+        _customDump(
+            value,
+            name: name,
+            nameSuffix: nameSuffix,
+            indent: indent,
+            isRoot: isRoot,
+            maxDepth: maxDepth,
+            tracker: &tracker
+        )
+    }
 
-        let lhsMirror = Mirror(customDumpReflecting: lhs)
-        let rhsMirror = Mirror(customDumpReflecting: rhs)
-        var out = ""
-
-        func diffEverything() {
-            var lhs = _customDump(
-                lhs,
-                name: lhsName,
-                indent: indent,
-                isRoot: isRoot,
-                maxDepth: .max,
-                tracker: &tracker
-            )
-            var rhs = _customDump(
-                rhs,
-                name: rhsName,
-                indent: indent,
-                isRoot: isRoot,
-                maxDepth: .max,
-                tracker: &tracker
-            )
-            if lhs == rhs {
-                if lhsMirror.subjectType != rhsMirror.subjectType {
-                    lhs.append(" as \(typeName(lhsMirror.subjectType))")
-                    rhs.append(" as \(typeName(rhsMirror.subjectType))")
-                }
-            }
-            lhs.append(separator.first)
-            rhs.append(separator.second)
-
-            print(
-                lhs.indenting(with: format.first + " "),
-                to: &out
-            )
-            print(
-                rhs.indenting(with: format.second + " "),
-                terminator: "",
-                to: &out
-            )
-        }
-
+    /// Writes the start of a difference, and adds steps for the rest.
+    private mutating func start(_ values: ValuePair) {
+        let (lhs, rhs) = (values.lhs, values.rhs)
+        let (lhsMirror, rhsMirror) = (values.lhsMirror, values.rhsMirror)
         guard lhsMirror.subjectType == rhsMirror.subjectType else {
-            diffEverything()
-            return out
-        }
-
-        func diffChildren(
-            lhs: Any = lhs,
-            rhs: Any = rhs,
-            _ lhsMirror: Mirror,
-            _ rhsMirror: Mirror,
-            lhsName: String? = lhsName,
-            rhsName: String? = rhsName,
-            nameSuffix: String = ":",
-            prefix: String,
-            suffix: String,
-            elementIndent: Int,
-            elementSeparator: String,
-            collapseUnchanged: Bool,
-            filter isIncluded: (Mirror.Child) -> Bool = { _ in true },
-            matching: ChildMatching = .labels,
-            isUnordered: Bool = false,
-            map transform: (inout Mirror.Child, Int, _ isUnchanged: Bool) -> Void = { _, _, _ in }
-        ) {
-            var lhsChildren = lhsMirror.childrenWithInherited.filter(isIncluded)
-            var rhsChildren = rhsMirror.childrenWithInherited.filter(isIncluded)
-            let difference: ChildDifference
-            if isUnordered {
-                lhsChildren = sortedByDump(lhsChildren, maxDepth: .max, tracker: tracker)
-                rhsChildren = sortedByDump(rhsChildren, maxDepth: .max, tracker: tracker)
-                difference = unorderedDifference(lhsChildren, &rhsChildren, matching: matching)
-            } else {
-                difference = orderedDifference(lhsChildren, rhsChildren, matching: matching)
-            }
-
-            if isMirrorEqual(lhsChildren, rhsChildren),
-               !(lhs is any _CustomDiffObject),
-               !(rhs is any _CustomDiffObject) {
-                let lhsDump =
-                    _customDump(
-                        lhs,
-                        name: lhsName,
-                        nameSuffix: nameSuffix,
-                        indent: indent,
-                        isRoot: isRoot,
-                        maxDepth: 0,
-                        tracker: &tracker
-                    ) + separator.first
-                let rhsDump =
-                    _customDump(
-                        rhs,
-                        name: rhsName,
-                        nameSuffix: nameSuffix,
-                        indent: indent,
-                        isRoot: isRoot,
-                        maxDepth: 0,
-                        tracker: &tracker
-                    ) + separator.second
-                if lhsDump == rhsDump {
-                    print(
-                        "// Not equal but no difference detected:"
-                            .indenting(by: indent)
-                            .indenting(with: format.both + " "),
-                        to: &out
-                    )
-                }
-                print(
-                    lhsDump.indenting(with: format.first + " "),
-                    to: &out
-                )
-                print(
-                    rhsDump.indenting(with: format.second + " "),
-                    terminator: "",
-                    to: &out
-                )
-                return
-            }
-
-            guard (!lhsMirror.isSingleValueContainer && !rhsMirror.isSingleValueContainer)
-                || lhs is any _CustomDiffObject
-                || rhs is any _CustomDiffObject else {
-                print(
-                    _customDump(
-                        lhs,
-                        name: lhsName,
-                        nameSuffix: nameSuffix,
-                        indent: indent,
-                        isRoot: isRoot,
-                        maxDepth: .max,
-                        tracker: &tracker
-                    )
-                    .appending(separator.first)
-                    .indenting(with: format.first + " "),
-                    to: &out
-                )
-                print(
-                    _customDump(
-                        rhs,
-                        name: rhsName,
-                        nameSuffix: nameSuffix,
-                        indent: indent,
-                        isRoot: isRoot,
-                        maxDepth: .max,
-                        tracker: &tracker
-                    )
-                    .appending(separator.second)
-                    .indenting(with: format.second + " "),
-                    terminator: "",
-                    to: &out
-                )
-                return
-            }
-
-            let name = rhsName.map { "\($0)\(nameSuffix) " } ?? ""
-            print(
-                name
-                    .appending(prefix)
-                    .indenting(by: indent)
-                    .indenting(with: format.both + " "),
-                to: &out
-            )
-
-            var lhsOffset = 0
-            var rhsOffset = 0
-            var unchangedBuffer: [Mirror.Child] = []
-
-            // Every line needs a separator when its own value continues after it.
-            func childSeparator(lhsOffset: Int? = nil, rhsOffset: Int? = nil) -> Separator {
-                func text(after offset: Int?, of children: [Mirror.Child]) -> String {
-                    guard let offset else {
-                        return ""
-                    }
-                    return offset < children.count - 1 || !unchangedBuffer.isEmpty ? elementSeparator : ""
-                }
-                return Separator(
-                    first: text(after: lhsOffset, of: lhsChildren),
-                    second: text(after: rhsOffset, of: rhsChildren)
-                )
-            }
-
-            func flushUnchanged() {
-                guard collapseUnchanged else {
-                    return
-                }
-                let buffer = unchangedBuffer
-                unchangedBuffer.removeAll()
-                let terminator = childSeparator(lhsOffset: lhsOffset - 1, rhsOffset: rhsOffset - 1).both + "\n"
-                if !isUnordered, buffer.count == 1 {
-                    let child = buffer[0]
-                    print(
-                        _customDump(
-                            child.value,
-                            name: child.label,
-                            indent: indent + elementIndent,
-                            isRoot: false,
-                            maxDepth: 0,
-                            tracker: &tracker
-                        )
-                        .indenting(with: format.both + " "),
-                        terminator: terminator,
-                        to: &out
-                    )
-                } else if !buffer.isEmpty {
-                    print(
-                        "… (\(buffer.count) unchanged)"
-                            .indenting(by: indent + elementIndent)
-                            .indenting(with: format.both + " "),
-                        terminator: terminator,
-                        to: &out
-                    )
-                }
-            }
-
-            while lhsOffset < lhsChildren.count || rhsOffset < rhsChildren.count {
-                let isRemoval = difference.removals.contains(lhsOffset)
-                let isInsertion = difference.insertions.contains(rhsOffset)
-
-                if collapseUnchanged,
-                   !isRemoval,
-                   !isInsertion,
-                   isMirrorEqual(lhsChildren[lhsOffset], rhsChildren[rhsOffset]) {
-                    var child = rhsChildren[rhsOffset]
-                    transform(&child, rhsOffset, true)
-                    unchangedBuffer.append(child)
-                    lhsOffset += 1
-                    rhsOffset += 1
-                    continue
-                }
-
-                if !isUnordered {
-                    flushUnchanged()
-                }
-
-                switch (isRemoval, isInsertion) {
-                    // NB: An element can change at its place, but another key or label is another child.
-                    case (true, true) where matching == .elements,
-                         (false, false):
-                        var lhsChild = lhsChildren[lhsOffset]
-                        var rhsChild = rhsChildren[rhsOffset]
-                        transform(&lhsChild, isRemoval ? lhsOffset : rhsOffset, !isRemoval)
-                        transform(&rhsChild, rhsOffset, !isInsertion)
-                        print(
-                            diffHelp(
-                                lhsChild.value,
-                                rhsChild.value,
-                                lhsName: lhsChild.label,
-                                rhsName: rhsChild.label,
-                                separator: childSeparator(lhsOffset: lhsOffset, rhsOffset: rhsOffset),
-                                indent: indent + elementIndent,
-                                isRoot: false
-                            ),
-                            to: &out
-                        )
-                        lhsOffset += 1
-                        rhsOffset += 1
-                        continue
-
-                    case (true, _):
-                        var lhsChild = lhsChildren[lhsOffset]
-                        transform(&lhsChild, lhsOffset, false)
-                        print(
-                            _customDump(
-                                lhsChild.value,
-                                name: lhsChild.label,
-                                indent: indent + elementIndent,
-                                isRoot: false,
-                                maxDepth: .max,
-                                tracker: &tracker
-                            )
-                            .indenting(with: format.first + " "),
-                            terminator: childSeparator(lhsOffset: lhsOffset).first + "\n",
-                            to: &out
-                        )
-                        lhsOffset += 1
-
-                    case (false, true):
-                        var rhsChild = rhsChildren[rhsOffset]
-                        transform(&rhsChild, rhsOffset, false)
-                        print(
-                            _customDump(
-                                rhsChild.value,
-                                name: rhsChild.label,
-                                indent: indent + elementIndent,
-                                isRoot: false,
-                                maxDepth: .max,
-                                tracker: &tracker
-                            )
-                            .indenting(with: format.second + " "),
-                            terminator: childSeparator(rhsOffset: rhsOffset).second + "\n",
-                            to: &out
-                        )
-                        rhsOffset += 1
-                }
-            }
-
-            flushUnchanged()
-
-            print(
-                suffix
-                    .indenting(by: indent)
-                    .indenting(with: format.both + " "),
-                terminator: separator.both,
-                to: &out
-            )
+            writeEverything(values)
+            return
         }
 
         switch (lhs, lhsMirror.displayStyle, rhs, rhsMirror.displayStyle) {
             case (is any CustomDumpStringConvertible, _, is any CustomDumpStringConvertible, _):
-                diffEverything()
+                writeEverything(values)
 
             case let (lhs as any _CustomDiffObject, _, rhs as any _CustomDiffObject, _):
-                let lhsItem = lhs._objectIdentifier
-                let rhsItem = rhs._objectIdentifier
-                if lhsItem == rhsItem {
-                    let object = lhs
-                    let customType = lhs._customDiffType
-                    let (lhs, rhs) = lhs._customDiffValues
-                    let lhsMirror = Mirror(customDumpReflecting: lhs)
-                    let rhsMirror = Mirror(customDumpReflecting: rhs)
-                    let subjectType =
-                        customType.map { typeName($0) }
-                            ?? typeName(lhsMirror.subjectType)
-                    var occurrence = tracker.occurrencePerType[subjectType, default: 1] {
-                        didSet { tracker.occurrencePerType[subjectType] = occurrence }
-                    }
-                    var id: UInt {
-                        let id = tracker.idPerItem[lhsItem, default: occurrence]
-                        tracker.idPerItem[lhsItem] = id
-                        return id
-                    }
-                    if tracker.visitedItems.contains(lhsItem) {
-                        print(
-                            "\(lhsName.map { "\($0): " } ?? "")#\(id) \(subjectType)(↩︎)\(separator.both)"
-                                .indenting(by: indent)
-                                .indenting(with: format.both + " "),
-                            terminator: "",
-                            to: &out
-                        )
-                    } else {
-                        let id = id
-                        tracker.visit(lhsItem, of: object)
-                        occurrence += 1
-                        diffChildren(
-                            lhs: lhs,
-                            rhs: rhs,
-                            lhsMirror,
-                            rhsMirror,
-                            lhsName: "\(lhsName.map { "\($0): " } ?? "")#\(id)",
-                            rhsName: "\(rhsName.map { "\($0): " } ?? "")#\(id)",
-                            nameSuffix: "",
-                            prefix: "\(subjectType)(",
-                            suffix: ")",
-                            elementIndent: 2,
-                            elementSeparator: ",",
-                            collapseUnchanged: false,
-                            filter: macroPropertyFilter(for: lhs)
-                        )
-                    }
+                let item = lhs._objectIdentifier
+                guard item == rhs._objectIdentifier else {
+                    writeEverything(values)
+                    return
+                }
+                let (lhsValue, rhsValue) = lhs._customDiffValues
+                var values = values.replacing(lhsValue, rhsValue)
+                let subjectType = typeName(lhs._customDiffType ?? values.lhsMirror.subjectType)
+                let (id, wasVisited) = tracker.visit(item, of: lhs, typeName: subjectType, startingAt: 1)
+                let name = "\(values.rhsName.map { "\($0): " } ?? "")#\(id)"
+                if wasVisited {
+                    write(
+                        "\(name) \(subjectType)(↩︎)\(values.separator.both)".indenting(by: values.indent),
+                        marker: format.both
+                    )
                 } else {
-                    diffEverything()
+                    values.lhsName = name
+                    values.rhsName = name
+                    values.nameSuffix = ""
+                    startChildren(
+                        of: values,
+                        prefix: "\(subjectType)(",
+                        suffix: ")",
+                        filter: macroPropertyFilter(for: lhsValue)
+                    )
                 }
 
             case let (lhs as any CustomDumpRepresentable, _, rhs as any CustomDumpRepresentable, _):
-                out.write(
-                    diffHelp(
-                        lhs.customDumpValue,
-                        rhs.customDumpValue,
-                        lhsName: lhsName,
-                        rhsName: rhsName,
-                        separator: separator,
-                        indent: indent,
-                        isRoot: isRoot
-                    )
-                )
-
-            case let (lhs as AnyObject, .class?, rhs as AnyObject, .class?):
-                let lhsItem = ObjectIdentifier(lhs)
-                let rhsItem = ObjectIdentifier(rhs)
-                let subjectType = typeName(lhsMirror.subjectType)
-                if lhsItem == rhsItem {
-                    let id = tracker.id(for: lhsItem, typeName: subjectType, startingAt: 0)
-                    let prefix = id > 0 ? "#\(id) \(subjectType)" : subjectType
-                    if tracker.visitedItems.contains(lhsItem) {
-                        print(
-                            "\(rhsName.map { "\($0): " } ?? "")\(prefix)(↩︎)\(separator.both)"
-                                .indenting(by: indent)
-                                .indenting(with: format.both + " "),
-                            terminator: "",
-                            to: &out
-                        )
+                let (lhsValue, rhsValue) = (lhs.customDumpValue, rhs.customDumpValue)
+                let isUnchanged = isMirrorEqual(lhsValue, rhsValue)
+                steps.append {
+                    let values = values.replacing(lhsValue, rhsValue)
+                    if isUnchanged {
+                        $0.writeUnchanged(values)
                     } else {
-                        tracker.visit(lhsItem, of: lhs)
-                        tracker.occurrencePerType[subjectType, default: 0] += 1
-                        diffChildren(
-                            lhsMirror,
-                            rhsMirror,
-                            prefix: "\(prefix)(",
-                            suffix: ")",
-                            elementIndent: 2,
-                            elementSeparator: ",",
-                            collapseUnchanged: false,
-                            filter: macroPropertyFilter(for: lhs)
-                        )
-                    }
-                } else if !tracker.visitedItems.contains(lhsItem), !tracker.visitedItems.contains(rhsItem) {
-                    diffEverything()
-                } else {
-                    if tracker.visitedItems.contains(lhsItem) {
-                        let id = tracker.id(for: lhsItem, typeName: subjectType, startingAt: 0)
-                        let lhsID = id > 0 ? "#\(id) " : ""
-                        print(
-                            "\(lhsName.map { "\($0): " } ?? "")\(lhsID)\(subjectType)(↩︎)\(separator.first)"
-                                .indenting(by: indent)
-                                .indenting(with: format.first + " "),
-                            to: &out
-                        )
-                    } else {
-                        print(
-                            _customDump(
-                                lhs,
-                                name: lhsName,
-                                indent: indent,
-                                isRoot: isRoot,
-                                maxDepth: .max,
-                                tracker: &tracker
-                            )
-                            .appending(separator.first)
-                            .indenting(with: format.first + " "),
-                            to: &out
-                        )
-                    }
-                    if tracker.visitedItems.contains(rhsItem) {
-                        let id = tracker.id(for: rhsItem, typeName: subjectType, startingAt: 0)
-                        let rhsID = id > 0 ? "#\(id) " : ""
-                        print(
-                            "\(rhsName.map { "\($0): " } ?? "")\(rhsID)\(subjectType)(↩︎)\(separator.second)"
-                                .indenting(by: indent)
-                                .indenting(with: format.second + " "),
-                            terminator: "",
-                            to: &out
-                        )
-                    } else {
-                        print(
-                            _customDump(
-                                rhs,
-                                name: rhsName,
-                                indent: indent,
-                                isRoot: isRoot,
-                                maxDepth: .max,
-                                tracker: &tracker
-                            )
-                            .appending(separator.second)
-                            .indenting(with: format.second + " "),
-                            terminator: "",
-                            to: &out
-                        )
+                        $0.start(values)
                     }
                 }
 
+            case let (lhs as AnyObject, .class?, rhs as AnyObject, .class?):
+                startObjects(lhs, rhs, values)
+
             case (_, .collection?, _, .collection?):
-                diffChildren(
-                    lhsMirror,
-                    rhsMirror,
+                startChildren(
+                    of: values,
                     prefix: "[",
                     suffix: "]",
-                    elementIndent: 2,
-                    elementSeparator: ",",
                     collapseUnchanged: true,
                     matching: .elements,
-                    map: { child, offset, _ in child.label = "[\(offset)]" }
+                    map: { _, child, offset, _ in child.label = "[\(offset)]" }
                 )
 
             case (_, .dictionary?, _, .dictionary?):
-                diffChildren(
-                    lhsMirror,
-                    rhsMirror,
+                startChildren(
+                    of: values,
                     prefix: "[",
                     suffix: "]",
-                    elementIndent: 2,
-                    elementSeparator: ",",
                     collapseUnchanged: true,
                     matching: .keys,
                     isUnordered: lhsMirror.subjectType is any _UnorderedCollection.Type,
-                    map: { child, _, isUnchanged in
+                    map: { differ, child, _, isUnchanged in
                         guard let pair = dictionaryEntry(child) else {
                             return
                         }
-                        child = (
-                            _customDump(
-                                pair.key.base,
-                                name: nil,
-                                indent: 0,
-                                isRoot: false,
-                                maxDepth: isUnchanged ? 1 : .max,
-                                tracker: &tracker
-                            ),
-                            pair.value
+                        let key = differ.dump(
+                            pair.key.base,
+                            name: nil,
+                            indent: 0,
+                            isRoot: false,
+                            maxDepth: isUnchanged ? 1 : .max
                         )
+                        child = (key, pair.value)
                     }
                 )
 
@@ -560,134 +181,415 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                       let rhsChild = rhsMirror.children.first,
                       let caseName = lhsChild.label,
                       caseName == rhsChild.label else {
-                    diffEverything()
-                    break
+                    writeEverything(values)
+                    return
                 }
-                let lhsChildMirror = Mirror(customDumpReflecting: lhsChild.value)
-                let rhsChildMirror = Mirror(customDumpReflecting: rhsChild.value)
-                let lhsAssociatedValuesMirror =
-                    lhsChildMirror.displayStyle == .tuple
-                        ? lhsChildMirror
-                        : Mirror(lhs, unlabeledChildren: [lhsChild.value], displayStyle: .tuple)
-                let rhsAssociatedValuesMirror =
-                    rhsChildMirror.displayStyle == .tuple
-                        ? rhsChildMirror
-                        : Mirror(rhs, unlabeledChildren: [rhsChild.value], displayStyle: .tuple)
-
-                let subjectType = isRoot ? typeName(lhsMirror.subjectType) : ""
-                diffChildren(
-                    lhsAssociatedValuesMirror,
-                    rhsAssociatedValuesMirror,
-                    prefix: "\(subjectType).\(caseName)(",
+                func associatedValues(of value: Any, _ child: Mirror.Child) -> Mirror {
+                    let mirror = Mirror(customDumpReflecting: child.value)
+                    return mirror.displayStyle == .tuple
+                        ? mirror
+                        : Mirror(value, unlabeledChildren: [child.value], displayStyle: .tuple)
+                }
+                var values = values
+                values.lhsMirror = associatedValues(of: lhs, lhsChild)
+                values.rhsMirror = associatedValues(of: rhs, rhsChild)
+                startChildren(
+                    of: values,
+                    prefix: "\(values.isRoot ? typeName(lhsMirror.subjectType) : "").\(caseName)(",
                     suffix: ")",
-                    elementIndent: 2,
-                    elementSeparator: ",",
-                    collapseUnchanged: false,
-                    map: { child, _, _ in
-                        if child.label?.first == "." {
-                            child.label = nil
-                        }
-                    }
+                    map: { _, child, _, _ in removeTupleLabel(&child) }
                 )
 
             case (_, .optional?, _, .optional?):
                 guard let lhsValue = lhsMirror.children.first?.value,
                       let rhsValue = rhsMirror.children.first?.value else {
-                    diffEverything()
-                    break
+                    writeEverything(values)
+                    return
                 }
-
-                out.write(
-                    diffHelp(
-                        lhsValue,
-                        rhsValue,
-                        lhsName: lhsName,
-                        rhsName: rhsName,
-                        separator: separator,
-                        indent: indent,
-                        isRoot: isRoot
-                    )
-                )
+                steps.append { $0.start(values.replacing(lhsValue, rhsValue)) }
 
             case (_, .set?, _, .set?):
-                diffChildren(
-                    lhsMirror,
-                    rhsMirror,
+                startChildren(
+                    of: values,
                     prefix: "Set([",
                     suffix: "])",
-                    elementIndent: 2,
-                    elementSeparator: ",",
                     collapseUnchanged: true,
                     matching: .elements,
                     isUnordered: lhsMirror.subjectType is any _UnorderedCollection.Type
                 )
 
             case (_, .struct?, _, .struct?):
-                diffChildren(
-                    lhsMirror,
-                    rhsMirror,
+                startChildren(
+                    of: values,
                     prefix: "\(typeName(lhsMirror.subjectType))(",
                     suffix: ")",
-                    elementIndent: 2,
-                    elementSeparator: ",",
-                    collapseUnchanged: false,
                     filter: macroPropertyFilter(for: lhs)
                 )
 
             case (_, .tuple?, _, .tuple?):
-                diffChildren(
-                    lhsMirror,
-                    rhsMirror,
+                startChildren(
+                    of: values,
                     prefix: "(",
                     suffix: ")",
-                    elementIndent: 2,
-                    elementSeparator: ",",
-                    collapseUnchanged: false,
-                    map: { child, _, _ in
-                        if child.label?.first == "." {
-                            child.label = nil
-                        }
-                    }
+                    map: { _, child, _, _ in removeTupleLabel(&child) }
                 )
 
             default:
-                if let lhs = String(stringProtocol: lhs),
-                   let rhs = String(stringProtocol: rhs),
-                   lhs.contains(where: \.isNewline) || rhs.contains(where: \.isNewline) {
-                    let (lhsLines, rhsLines) = lines(lhs, rhs)
-                    let lhsMirror = Mirror(reflecting: lhsLines)
-                    let rhsMirror = Mirror(reflecting: rhsLines)
-                    let hashes = String(
-                        repeating: "#",
-                        count: max(lhs.hashCount(isMultiline: true), rhs.hashCount(isMultiline: true))
-                    )
-                    diffChildren(
-                        lhsMirror,
-                        rhsMirror,
-                        prefix: "\(hashes)\"\"\"",
-                        suffix: rhsName != nil ? "  \"\"\"\(hashes)" : "\"\"\"\(hashes)",
-                        elementIndent: rhsName != nil ? 2 : 0,
-                        elementSeparator: "",
-                        collapseUnchanged: false,
-                        matching: .elements
-                    )
-                } else {
-                    diffEverything()
+                guard let lhs = String(stringProtocol: lhs),
+                      let rhs = String(stringProtocol: rhs),
+                      lhs.contains(where: \.isNewline) || rhs.contains(where: \.isNewline) else {
+                    writeEverything(values)
+                    return
                 }
+                let (lhsLines, rhsLines) = lines(lhs, rhs)
+                var values = values
+                values.lhsMirror = Mirror(reflecting: lhsLines)
+                values.rhsMirror = Mirror(reflecting: rhsLines)
+                let hashes = String(
+                    repeating: "#",
+                    count: max(lhs.hashCount(isMultiline: true), rhs.hashCount(isMultiline: true))
+                )
+                let elementIndent = values.rhsName != nil ? 2 : 0
+                startChildren(
+                    of: values,
+                    prefix: "\(hashes)\"\"\"",
+                    suffix: "\"\"\"\(hashes)".indenting(by: elementIndent),
+                    elementIndent: elementIndent,
+                    elementSeparator: "",
+                    matching: .elements
+                )
+        }
+    }
+
+    /// Writes one line for two equal values.
+    private mutating func writeUnchanged(_ values: ValuePair) {
+        let text = dump(values.lhs, name: values.rhsName, indent: values.indent, isRoot: values.isRoot, maxDepth: 0)
+        write(text + values.separator.both, marker: format.both)
+    }
+
+    /// Writes both values completely, the first one as removed and the second one as added.
+    private mutating func writeEverything(_ values: ValuePair) {
+        var lhsDump = dump(values.lhs, name: values.lhsName, indent: values.indent, isRoot: values.isRoot)
+        var rhsDump = dump(values.rhs, name: values.rhsName, indent: values.indent, isRoot: values.isRoot)
+        if lhsDump == rhsDump, values.lhsMirror.subjectType != values.rhsMirror.subjectType {
+            lhsDump.append(" as \(typeName(values.lhsMirror.subjectType))")
+            rhsDump.append(" as \(typeName(values.rhsMirror.subjectType))")
+        }
+        write(lhsDump, rhsDump, separator: values.separator)
+    }
+
+    private mutating func write(_ lhsDump: String, _ rhsDump: String, separator: Separator) {
+        write(lhsDump + separator.first, marker: format.first)
+        out += "\n"
+        write(rhsDump + separator.second, marker: format.second)
+    }
+
+    private mutating func startObjects(_ lhs: AnyObject, _ rhs: AnyObject, _ values: ValuePair) {
+        let lhsItem = ObjectIdentifier(lhs)
+        let rhsItem = ObjectIdentifier(rhs)
+        guard lhsItem == rhsItem else {
+            // NB: The dump of an object printed before is only a reference to it.
+            writeEverything(values)
+            return
+        }
+        let subjectType = typeName(values.lhsMirror.subjectType)
+        let (id, wasVisited) = tracker.visit(lhsItem, of: lhs, typeName: subjectType, startingAt: 0)
+        let prefix = id > 0 ? "#\(id) \(subjectType)" : subjectType
+        if wasVisited {
+            write(
+                "\(values.rhsName.map { "\($0): " } ?? "")\(prefix)(↩︎)\(values.separator.both)"
+                    .indenting(by: values.indent),
+                marker: format.both
+            )
+        } else {
+            startChildren(
+                of: values,
+                prefix: "\(prefix)(",
+                suffix: ")",
+                filter: macroPropertyFilter(for: lhs)
+            )
+        }
+    }
+
+    private mutating func startChildren(
+        of values: ValuePair,
+        prefix: String,
+        suffix: String,
+        elementIndent: Int = 2,
+        elementSeparator: String = ",",
+        collapseUnchanged: Bool = false,
+        matching: ChildMatching = .labels,
+        isUnordered: Bool = false,
+        filter isIncluded: (Mirror.Child) -> Bool = { _ in true },
+        map transform: @escaping Transform = { _, _, _, _ in }
+    ) {
+        let isDiffObject = values.lhs is any _CustomDiffObject || values.rhs is any _CustomDiffObject
+        var lhsChildren = values.lhsMirror.childrenWithInherited.filter(isIncluded)
+        var rhsChildren = values.rhsMirror.childrenWithInherited.filter(isIncluded)
+        let difference: ChildDifference
+        if isUnordered {
+            lhsChildren = sortedByDump(lhsChildren, maxDepth: .max, tracker: tracker)
+            rhsChildren = sortedByDump(rhsChildren, maxDepth: .max, tracker: tracker)
+            difference = unorderedDifference(lhsChildren, &rhsChildren, matching: matching)
+        } else {
+            difference = orderedDifference(lhsChildren, rhsChildren, matching: matching)
+        }
+        let unchangedOffsets = unchangedOffsets(lhsChildren, rhsChildren, difference: difference)
+
+        func dump(_ value: Any, name: String?, maxDepth: Int) -> String {
+            self.dump(
+                value,
+                name: name,
+                nameSuffix: values.nameSuffix,
+                indent: values.indent,
+                isRoot: values.isRoot,
+                maxDepth: maxDepth
+            )
+        }
+        if !isDiffObject {
+            if lhsChildren.count == rhsChildren.count, rhsChildren.count == unchangedOffsets.count {
+                let lhsDump = dump(values.lhs, name: values.lhsName, maxDepth: 0)
+                let rhsDump = dump(values.rhs, name: values.rhsName, maxDepth: 0)
+                if lhsDump == rhsDump {
+                    write("// Not equal but no difference detected:".indenting(by: values.indent), marker: format.both)
+                    out += "\n"
+                }
+                write(lhsDump, rhsDump, separator: values.separator)
+                return
+            }
+            if values.lhsMirror.isSingleValueContainer || values.rhsMirror.isSingleValueContainer {
+                write(
+                    dump(values.lhs, name: values.lhsName, maxDepth: .max),
+                    dump(values.rhs, name: values.rhsName, maxDepth: .max),
+                    separator: values.separator
+                )
+                return
+            }
         }
 
-        return out
+        let name = values.rhsName.map { "\($0)\(values.nameSuffix) " } ?? ""
+        write((name + prefix).indenting(by: values.indent), marker: format.both)
+        out += "\n"
+        continueChildren(
+            ChildPairs(
+                lhs: lhsChildren,
+                rhs: rhsChildren,
+                difference: difference,
+                unchangedOffsets: unchangedOffsets,
+                matching: matching,
+                isUnordered: isUnordered,
+                collapseUnchanged: collapseUnchanged,
+                transform: transform,
+                indent: values.indent + elementIndent,
+                separator: elementSeparator,
+                end: suffix.indenting(by: values.indent) + values.separator.both
+            )
+        )
     }
 
-    guard !isMirrorEqual(lhs, rhs) else {
-        return nil
+    /// Writes the children up to the next one that needs steps of its own.
+    private mutating func continueChildren(_ children: ChildPairs) {
+        var children = children
+        while children.lhsOffset < children.lhs.count || children.rhsOffset < children.rhs.count {
+            let (lhsOffset, rhsOffset) = (children.lhsOffset, children.rhsOffset)
+            let isRemoval = children.difference.removals.contains(lhsOffset)
+            let isInsertion = children.difference.insertions.contains(rhsOffset)
+
+            if children.collapseUnchanged,
+               !isRemoval,
+               children.unchangedOffsets.contains(rhsOffset) {
+                children.collapsedOffsets.append(rhsOffset)
+                children.lhsOffset += 1
+                children.rhsOffset += 1
+                continue
+            }
+
+            if !children.isUnordered {
+                writeCollapsed(&children)
+            }
+
+            switch (isRemoval, isInsertion) {
+                // NB: An element can change at its place, but another key or label is another child.
+                case (true, true) where children.matching == .elements,
+                     (false, false):
+                    var lhsChild = children.lhs[lhsOffset]
+                    var rhsChild = children.rhs[rhsOffset]
+                    let trackerBefore = tracker
+                    children.transform(&self, &lhsChild, lhsOffset, !isRemoval)
+                    if !isRemoval {
+                        // NB: The label of both children is written once, so its objects are visited once.
+                        tracker = trackerBefore
+                    }
+                    children.transform(&self, &rhsChild, rhsOffset, !isInsertion)
+                    if !isRemoval {
+                        lhsChild.label = rhsChild.label
+                    }
+                    let separator = children.separator(lhsOffset: lhsOffset, rhsOffset: rhsOffset)
+                    children.lhsOffset += 1
+                    children.rhsOffset += 1
+                    steps.append { [children] in
+                        $0.out += "\n"
+                        $0.continueChildren(children)
+                    }
+                    let isUnchanged = children.unchangedOffsets.contains(rhsOffset)
+                    let values = ValuePair(
+                        lhs: lhsChild.value,
+                        rhs: rhsChild.value,
+                        lhsName: lhsChild.label,
+                        rhsName: rhsChild.label,
+                        separator: separator,
+                        indent: children.indent,
+                        isRoot: false
+                    )
+                    steps.append {
+                        if isUnchanged {
+                            $0.writeUnchanged(values)
+                        } else {
+                            $0.start(values)
+                        }
+                    }
+                    return
+
+                case (true, _):
+                    let separator = children.separator(lhsOffset: lhsOffset).first
+                    write(children.lhs[lhsOffset], at: lhsOffset, of: children, marker: format.first, separator: separator)
+                    children.lhsOffset += 1
+
+                case (false, true):
+                    let separator = children.separator(rhsOffset: rhsOffset).second
+                    write(children.rhs[rhsOffset], at: rhsOffset, of: children, marker: format.second, separator: separator)
+                    children.rhsOffset += 1
+            }
+        }
+        writeCollapsed(&children)
+        write(children.end, marker: format.both)
     }
 
-    var diff = diffHelp(lhs, rhs, lhsName: nil, rhsName: nil, separator: Separator(first: "", second: ""), indent: 0, isRoot: true)
-    if diff.last == "\n" {
-        diff.removeLast()
+    /// Writes a complete child that only one of the values has.
+    private mutating func write(
+        _ child: Mirror.Child,
+        at offset: Int,
+        of children: ChildPairs,
+        marker: String,
+        separator: String
+    ) {
+        var child = child
+        children.transform(&self, &child, offset, false)
+        write(
+            dump(child.value, name: child.label, indent: children.indent, isRoot: false) + separator,
+            marker: marker
+        )
+        out += "\n"
     }
-    return diff
+
+    private mutating func writeCollapsed(_ children: inout ChildPairs) {
+        let offsets = children.collapsedOffsets
+        guard let offset = offsets.last else {
+            return
+        }
+        children.collapsedOffsets.removeAll()
+        let text: String
+        if !children.isUnordered, offsets.count == 1 {
+            var child = children.rhs[offset]
+            children.transform(&self, &child, offset, true)
+            text = dump(child.value, name: child.label, indent: children.indent, isRoot: false, maxDepth: 0)
+        } else {
+            text = "… (\(offsets.count) unchanged)".indenting(by: children.indent)
+        }
+        let separator = children.separator(lhsOffset: children.lhsOffset - 1, rhsOffset: children.rhsOffset - 1)
+        write(text + separator.both, marker: format.both)
+        out += "\n"
+    }
+}
+
+/// The offsets in `rhs` of the children that are equal to their counterparts in `lhs`.
+private func unchangedOffsets(
+    _ lhs: [Mirror.Child],
+    _ rhs: [Mirror.Child],
+    difference: ChildDifference
+) -> Set<Int> {
+    let lhsOffsets = lhs.indices.filter { !difference.removals.contains($0) }
+    let rhsOffsets = rhs.indices.filter { !difference.insertions.contains($0) }
+    return Set(
+        zip(lhsOffsets, rhsOffsets)
+            .filter { isMirrorEqual(lhs[$0].value, rhs[$1].value) }
+            .map(\.1)
+    )
+}
+
+/// Two values of a difference, and how they appear in it.
+private struct ValuePair {
+    private(set) var lhs: Any
+    private(set) var rhs: Any
+    var lhsMirror: Mirror
+    var rhsMirror: Mirror
+    var lhsName: String?
+    var rhsName: String?
+    var nameSuffix = ":"
+    let separator: Separator
+    let indent: Int
+    let isRoot: Bool
+
+    init(
+        lhs: Any,
+        rhs: Any,
+        lhsName: String? = nil,
+        rhsName: String? = nil,
+        separator: Separator,
+        indent: Int,
+        isRoot: Bool
+    ) {
+        self.lhs = lhs
+        self.rhs = rhs
+        lhsMirror = Mirror(customDumpReflecting: lhs)
+        rhsMirror = Mirror(customDumpReflecting: rhs)
+        self.lhsName = lhsName
+        self.rhsName = rhsName
+        self.separator = separator
+        self.indent = indent
+        self.isRoot = isRoot
+    }
+
+    /// Two other values that appear at the same place.
+    func replacing(_ lhs: Any, _ rhs: Any) -> ValuePair {
+        var values = self
+        values.lhs = lhs
+        values.rhs = rhs
+        values.lhsMirror = Mirror(customDumpReflecting: lhs)
+        values.rhsMirror = Mirror(customDumpReflecting: rhs)
+        return values
+    }
+}
+
+/// The children of two values, and how many of them are written.
+private struct ChildPairs {
+    let lhs: [Mirror.Child]
+    let rhs: [Mirror.Child]
+    let difference: ChildDifference
+    /// Offsets in `rhs` of the children that are equal to their counterparts.
+    let unchangedOffsets: Set<Int>
+    let matching: ChildMatching
+    let isUnordered: Bool
+    let collapseUnchanged: Bool
+    let transform: Differ.Transform
+    let indent: Int
+    let separator: String
+    let end: String
+    var lhsOffset = 0
+    var rhsOffset = 0
+    /// Offsets in `rhs` of the children that wait to be written as one line.
+    var collapsedOffsets: [Int] = []
+
+    /// A line needs a separator when its own value goes on after it.
+    func separator(lhsOffset: Int? = nil, rhsOffset: Int? = nil) -> Separator {
+        func text(after offset: Int?, of children: [Mirror.Child]) -> String {
+            guard let offset, offset < children.count - 1 || !collapsedOffsets.isEmpty else {
+                return ""
+            }
+            return separator
+        }
+        return Separator(first: text(after: lhsOffset, of: lhs), second: text(after: rhsOffset, of: rhs))
+    }
 }
 
 /// Describes how to format a difference between two values when using ``diff(_:_:format:)``.

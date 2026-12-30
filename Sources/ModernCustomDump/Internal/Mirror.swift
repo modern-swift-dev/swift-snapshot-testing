@@ -42,9 +42,35 @@ extension Mirror {
     }
 }
 
+/// Compares two values and everything in them.
+///
+/// Like a dump, this works through a list instead of using recursion, which could need more stack
+/// than a thread of Swift concurrency has.
 func isMirrorEqual(_ lhs: Any, _ rhs: Any) -> Bool {
     var visitedPairs: [MirrorPair: (Any, Any)] = [:]
-    return isMirrorEqual(lhs, rhs, visitedPairs: &visitedPairs)
+    var pending = [(lhs, rhs)]
+    while let (lhs, rhs) = pending.popLast() {
+        if let lhsIdentifier = mirrorIdentifier(lhs),
+           let rhsIdentifier = mirrorIdentifier(rhs) {
+            let pair = MirrorPair(lhs: lhsIdentifier, rhs: rhsIdentifier)
+            guard visitedPairs[pair] == nil else {
+                continue
+            }
+            // NB: The dictionary also keeps the objects alive, so no other object can get their address.
+            visitedPairs[pair] = (lhs, rhs)
+        }
+        if let lhs = lhs as? any Equatable {
+            guard isEqual(lhs, rhs) else {
+                return false
+            }
+        } else {
+            guard let children = childrenToCompare(lhs, rhs) else {
+                return false
+            }
+            pending.append(contentsOf: children.reversed())
+        }
+    }
+    return true
 }
 
 private struct MirrorPair: Hashable {
@@ -64,55 +90,38 @@ func mirrorIdentifier(_ value: Any) -> ObjectIdentifier? {
     return ObjectIdentifier(value as AnyObject)
 }
 
-private func isMirrorEqual(
-    _ lhs: Any,
-    _ rhs: Any,
-    visitedPairs: inout [MirrorPair: (Any, Any)]
-) -> Bool {
-    if let lhsIdentifier = mirrorIdentifier(lhs),
-       let rhsIdentifier = mirrorIdentifier(rhs) {
-        let pair = MirrorPair(lhs: lhsIdentifier, rhs: rhsIdentifier)
-        if visitedPairs[pair] != nil {
-            return true
-        }
-        // NB: The dictionary also keeps the objects alive, so no other object can get their address.
-        visitedPairs[pair] = (lhs, rhs)
+private func isEqual<T: Equatable>(_ lhs: T, _ rhs: Any) -> Bool {
+    guard let rhs = rhs as? T else {
+        return false
     }
-    guard let lhs = lhs as? any Equatable else {
-        let lhsType = type(of: lhs)
-        if lhsType is AnyClass, lhsType == type(of: rhs), lhs as AnyObject === rhs as AnyObject {
-            return true
-        }
-        let lhsMirror = Mirror(customDumpReflecting: lhs)
-        let rhsMirror = Mirror(customDumpReflecting: rhs)
-        let lhsChildren = lhsMirror.childrenWithInherited
-        let rhsChildren = rhsMirror.childrenWithInherited
-        guard lhsMirror.subjectType == rhsMirror.subjectType,
-              lhsChildren.count == rhsChildren.count else {
-            return false
-        }
-        guard !lhsChildren.isEmpty else {
-            return String(describing: lhs) == String(describing: rhs)
-        }
-        // NB: Other unordered collections are equatable.
-        if let lhsValues = valuePerKey(of: lhs, lhsMirror), let rhsValues = valuePerKey(of: rhs, rhsMirror) {
-            return lhsValues.allSatisfy { key, lhsValue in
-                rhsValues[key].map { isMirrorEqual(lhsValue, $0, visitedPairs: &visitedPairs) } ?? false
-            }
-        }
-        for (lhsChild, rhsChild) in zip(lhsChildren, rhsChildren) {
-            guard lhsChild.label == rhsChild.label,
-                  isMirrorEqual(lhsChild.value, rhsChild.value, visitedPairs: &visitedPairs) else {
-                return false
-            }
-        }
-        return true
+    return lhs == rhs
+}
+
+/// The pairs that must be equal so that both values are equal, or `nil` when the values are
+/// different anyway.
+private func childrenToCompare(_ lhs: Any, _ rhs: Any) -> [(Any, Any)]? {
+    let lhsType = type(of: lhs)
+    if lhsType is AnyClass, lhsType == type(of: rhs), lhs as AnyObject === rhs as AnyObject {
+        return []
     }
-    func open<T: Equatable>(_ lhs: T) -> Bool {
-        guard let rhs = rhs as? T else {
-            return false
-        }
-        return lhs == rhs
+    let lhsMirror = Mirror(customDumpReflecting: lhs)
+    let rhsMirror = Mirror(customDumpReflecting: rhs)
+    let lhsChildren = lhsMirror.childrenWithInherited
+    let rhsChildren = rhsMirror.childrenWithInherited
+    guard lhsMirror.subjectType == rhsMirror.subjectType,
+          lhsChildren.count == rhsChildren.count else {
+        return nil
     }
-    return open(lhs)
+    guard !lhsChildren.isEmpty else {
+        return String(describing: lhs) == String(describing: rhs) ? [] : nil
+    }
+    // NB: Other unordered collections are equatable.
+    if let lhsValues = valuePerKey(of: lhs, lhsMirror), let rhsValues = valuePerKey(of: rhs, rhsMirror) {
+        let pairs = lhsValues.compactMap { key, lhsValue in rhsValues[key].map { (lhsValue, $0) } }
+        return pairs.count == lhsChildren.count ? pairs : nil
+    }
+    guard zip(lhsChildren, rhsChildren).allSatisfy({ $0.label == $1.label }) else {
+        return nil
+    }
+    return zip(lhsChildren, rhsChildren).map { ($0.value, $1.value) }
 }

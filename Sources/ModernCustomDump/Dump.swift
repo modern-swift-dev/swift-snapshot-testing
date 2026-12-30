@@ -47,25 +47,30 @@ public extension String {
 }
 
 struct ObjectTracker {
-    var idPerItem: [ObjectIdentifier: UInt] = [:]
-    var occurrencePerType: [String: UInt] = [:]
     /// Whether the maximum depth hid a part of a value.
     var isTruncated = false
-    private(set) var visitedItems: Set<ObjectIdentifier> = []
+    private var idPerItem: [ObjectIdentifier: UInt] = [:]
+    private var nextIDPerType: [String: UInt] = [:]
     /// Keeps the visited objects alive. A new object could get the address of a freed one, and with
     /// it the same identifier.
     private var visitedValues: [Any] = []
 
-    mutating func visit(_ item: ObjectIdentifier, of value: Any) {
-        visitedItems.insert(item)
-        visitedValues.append(value)
-    }
-
-    /// The number that tells an object from the others of its type.
-    mutating func id(for item: ObjectIdentifier, typeName: String, startingAt firstID: UInt) -> UInt {
-        let id = idPerItem[item] ?? occurrencePerType[typeName, default: firstID]
+    /// Returns the number that tells an object from the others of its type, and whether the object
+    /// was visited before.
+    mutating func visit(
+        _ item: ObjectIdentifier,
+        of value: Any,
+        typeName: String,
+        startingAt firstID: UInt
+    ) -> (id: UInt, wasVisited: Bool) {
+        if let id = idPerItem[item] {
+            return (id, true)
+        }
+        let id = nextIDPerType[typeName, default: firstID]
+        nextIDPerType[typeName] = id + 1
         idPerItem[item] = id
-        return id
+        visitedValues.append(value)
+        return (id, false)
     }
 }
 
@@ -88,348 +93,13 @@ struct ObjectTracker {
     indent: Int = 0,
     maxDepth: Int = .max
 ) -> T {
-    var tracker = ObjectTracker()
-    return _customDump(
-        value,
-        to: &target,
-        name: name,
-        indent: indent,
-        isRoot: true,
-        maxDepth: maxDepth,
-        tracker: &tracker
-    )
-}
-
-@discardableResult func _customDump<T>(
-    _ value: T,
-    to target: inout some TextOutputStream,
-    name: String?,
-    nameSuffix: String = ":",
-    indent: Int,
-    isRoot: Bool,
-    maxDepth: Int,
-    tracker: inout ObjectTracker
-) -> T {
-    // swiftlint:disable:next cyclomatic_complexity
-    func customDumpHelp<InnerT>(
-        _ value: InnerT,
-        to target: inout some TextOutputStream,
-        name: String?,
-        nameSuffix: String,
-        indent: Int,
-        isRoot: Bool,
-        maxDepth: Int
-    ) {
-        if InnerT.self is AnyObject.Type, withUnsafeBytes(of: value, { $0.allSatisfy { $0 == 0 } }) {
-            target.write(
-                (name.map { "\($0)\(nameSuffix) " } ?? "")
-                    .appending("(null pointer)")
-                    .indenting(by: indent)
-            )
-            return
-        }
-
-        let mirror = Mirror(customDumpReflecting: value)
-        var out = ""
-
-        func dumpChildren(
-            of mirror: Mirror,
-            prefix: String,
-            suffix: String,
-            shouldSort: Bool,
-            filter isIncluded: (Mirror.Child) -> Bool = { _ in true },
-            map transform: (inout Mirror.Child, Int) -> Void = { _, _ in }
-        ) {
-            out.write(prefix)
-            if !mirror.children.isEmpty {
-                if mirror.isSingleValueContainer {
-                    var childOut = ""
-                    let child = mirror.children[mirror.children.startIndex]
-                    customDumpHelp(
-                        child.value,
-                        to: &childOut,
-                        name: child.label,
-                        nameSuffix: ":",
-                        indent: 0,
-                        isRoot: false,
-                        maxDepth: maxDepth - 1
-                    )
-                    if childOut.contains("\n") {
-                        if maxDepth <= 0 {
-                            tracker.isTruncated = true
-                            out.write("…")
-                        } else {
-                            out.write("\n")
-                            out.write(childOut.indenting(by: 2))
-                            out.write("\n")
-                        }
-                    } else {
-                        out.write(childOut)
-                    }
-                } else if maxDepth <= 0 {
-                    tracker.isTruncated = true
-                    out.write("…")
-                } else {
-                    out.write("\n")
-                    var children = Array(mirror.children)
-                    children.removeAll(where: { !isIncluded($0) })
-                    if shouldSort {
-                        children = sortedByDump(children, maxDepth: maxDepth - 1, tracker: tracker)
-                    }
-                    for (offset, var child) in children.enumerated() {
-                        transform(&child, offset)
-                        customDumpHelp(
-                            child.value,
-                            to: &out,
-                            name: child.label,
-                            nameSuffix: ":",
-                            indent: 2,
-                            isRoot: false,
-                            maxDepth: maxDepth - 1
-                        )
-                        if offset != children.count - 1 {
-                            out.write(",")
-                        }
-                        out.write("\n")
-                    }
-                }
-            }
-            out.write(suffix)
-        }
-
-        switch (value, mirror.displayStyle) {
-            case let (value as Any.Type, _):
-                out.write("\(typeName(value)).self")
-
-            case let (value as any CustomDumpStringConvertible, _):
-                out.write(value.customDumpDescription)
-
-            case let (value as any _CustomDiffObject, _):
-                let item = value._objectIdentifier
-                let customType = value._customDiffType
-                let object = value
-                let (_, value) = value._customDiffValues
-                let valueMirror = Mirror(customDumpReflecting: value)
-                let subjectType =
-                    customType.map { typeName($0) }
-                        ?? typeName(valueMirror.subjectType)
-                var occurrence = tracker.occurrencePerType[subjectType, default: 1] {
-                    didSet { tracker.occurrencePerType[subjectType] = occurrence }
-                }
-
-                var id: String {
-                    let id = tracker.idPerItem[item, default: occurrence]
-                    tracker.idPerItem[item] = id
-
-                    return id > 0 ? "#\(id)" : ""
-                }
-                if !id.isEmpty {
-                    out.write("\(id) ")
-                }
-                if tracker.visitedItems.contains(item) {
-                    out.write("\(subjectType)(↩︎)")
-                } else {
-                    tracker.visit(item, of: object)
-                    occurrence += 1
-                    if customType != nil {
-                        dumpChildren(
-                            of: valueMirror,
-                            prefix: "\(subjectType)(",
-                            suffix: ")",
-                            shouldSort: false,
-                            filter: macroPropertyFilter(for: value)
-                        )
-                    } else {
-                        customDumpHelp(
-                            value,
-                            to: &out,
-                            name: nil,
-                            nameSuffix: "",
-                            indent: 0,
-                            isRoot: false,
-                            maxDepth: maxDepth
-                        )
-                    }
-                }
-
-            case let (value as any CustomDumpRepresentable, _):
-                customDumpHelp(
-                    value.customDumpValue,
-                    to: &out,
-                    name: nil,
-                    nameSuffix: "",
-                    indent: 0,
-                    isRoot: false,
-                    maxDepth: maxDepth
-                )
-
-            case let (value as AnyObject, .class?):
-                let item = ObjectIdentifier(value)
-                var occurrence = tracker.occurrencePerType[typeName(mirror.subjectType), default: 0] {
-                    didSet { tracker.occurrencePerType[typeName(mirror.subjectType)] = occurrence }
-                }
-
-                var id: String {
-                    let id = tracker.idPerItem[item, default: occurrence]
-                    tracker.idPerItem[item] = id
-
-                    return id > 0 ? "#\(id)" : ""
-                }
-                if !id.isEmpty {
-                    out.write("\(id) ")
-                }
-                if tracker.visitedItems.contains(item) {
-                    out.write("\(typeName(mirror.subjectType))(↩︎)")
-                } else {
-                    tracker.visit(item, of: value)
-                    occurrence += 1
-                    dumpChildren(
-                        of: Mirror(value, children: mirror.childrenWithInherited),
-                        prefix: "\(typeName(mirror.subjectType))(",
-                        suffix: ")",
-                        shouldSort: false,
-                        filter: macroPropertyFilter(for: value)
-                    )
-                }
-
-            case (_, .collection?):
-                dumpChildren(
-                    of: mirror,
-                    prefix: "[",
-                    suffix: "]",
-                    shouldSort: false,
-                    map: {
-                        $0.label = "[\($1)]"
-                    }
-                )
-
-            case (_, .dictionary?):
-                if mirror.children.isEmpty {
-                    out.write("[:]")
-                } else {
-                    dumpChildren(
-                        of: mirror,
-                        prefix: "[", suffix: "]",
-                        shouldSort: mirror.subjectType is any _UnorderedCollection.Type,
-                        map: { child, _ in
-                            guard let pair = dictionaryEntry(child) else {
-                                return
-                            }
-                            let key = _customDump(
-                                pair.key.base,
-                                name: nil,
-                                indent: 0,
-                                isRoot: false,
-                                maxDepth: maxDepth - 1,
-                                tracker: &tracker
-                            )
-                            child = (key, pair.value)
-                        }
-                    )
-                }
-
-            case (_, .enum?):
-                out.write(isRoot ? "\(typeName(mirror.subjectType))." : ".")
-                if let child = mirror.children.first {
-                    let childMirror = Mirror(customDumpReflecting: child.value)
-                    let associatedValuesMirror =
-                        childMirror.displayStyle == .tuple
-                            ? childMirror
-                            : Mirror(value, unlabeledChildren: [child.value], displayStyle: .tuple)
-                    dumpChildren(
-                        of: associatedValuesMirror,
-                        prefix: "\(child.label ?? "@unknown")(",
-                        suffix: ")",
-                        shouldSort: false,
-                        map: { child, _ in
-                            if child.label?.first == "." {
-                                child.label = nil
-                            }
-                        }
-                    )
-                } else {
-                    out.write("\(value)")
-                }
-
-            case (_, .optional?):
-                if let value = mirror.children.first?.value {
-                    customDumpHelp(
-                        value,
-                        to: &out,
-                        name: nil,
-                        nameSuffix: "",
-                        indent: 0,
-                        isRoot: false,
-                        maxDepth: maxDepth
-                    )
-                } else {
-                    out.write("nil")
-                }
-
-            case (_, .set?):
-                dumpChildren(
-                    of: mirror,
-                    prefix: "Set([", suffix: "])",
-                    shouldSort: mirror.subjectType is any _UnorderedCollection.Type
-                )
-
-            case (_, .struct?):
-                dumpChildren(
-                    of: mirror,
-                    prefix: "\(typeName(mirror.subjectType))(",
-                    suffix: ")",
-                    shouldSort: false,
-                    filter: macroPropertyFilter(for: value)
-                )
-
-            case (_, .tuple?):
-                dumpChildren(
-                    of: mirror,
-                    prefix: "(",
-                    suffix: ")",
-                    shouldSort: false,
-                    map: { child, _ in
-                        if child.label?.first == "." {
-                            child.label = nil
-                        }
-                    }
-                )
-
-            default:
-                if let value = String(stringProtocol: value) {
-                    if value.contains(where: \.isNewline) {
-                        if maxDepth <= 0 {
-                            tracker.isTruncated = true
-                            out.write("\"…\"")
-                        } else {
-                            let hashes = String(repeating: "#", count: value.hashCount(isMultiline: true))
-                            out.write("\(hashes)\"\"\"")
-                            out.write("\n")
-                            print(value.indenting(by: name != nil ? 2 : 0), to: &out)
-                            out.write(name != nil ? "  \"\"\"\(hashes)" : "\"\"\"\(hashes)")
-                        }
-                    } else if value.contains("\"") || value.contains("\\") {
-                        let hashes = String(repeating: "#", count: max(value.hashCount(isMultiline: false), 1))
-                        out.write("\(hashes)\"\(value)\"\(hashes)")
-                    } else {
-                        out.write(value.debugDescription)
-                    }
-                } else {
-                    out.write("\(value)")
-                }
-        }
-
-        target.write((name.map { "\($0)\(nameSuffix) " } ?? "").appending(out).indenting(by: indent))
+    if T.self is AnyObject.Type, withUnsafeBytes(of: value, { $0.allSatisfy { $0 == 0 } }) {
+        target.write((name.map { "\($0): " } ?? "").appending("(null pointer)").indenting(by: indent))
+        return value
     }
-
-    customDumpHelp(
-        value,
-        to: &target,
-        name: name,
-        nameSuffix: nameSuffix,
-        indent: indent,
-        isRoot: isRoot,
-        maxDepth: maxDepth
+    var tracker = ObjectTracker()
+    target.write(
+        _customDump(value, name: name, indent: indent, isRoot: true, maxDepth: maxDepth, tracker: &tracker)
     )
     return value
 }
@@ -443,20 +113,354 @@ func _customDump(
     maxDepth: Int,
     tracker: inout ObjectTracker
 ) -> String {
-    var out = ""
-    var t = tracker
-    defer { tracker = t }
-    _customDump(
+    var dumper = Dumper(tracker: tracker)
+    // NB: Without a second reference, the dumper changes the tracker in place instead of a copy.
+    tracker = ObjectTracker()
+    defer { tracker = dumper.tracker }
+    return dumper.dump(
         value,
-        to: &out,
         name: name,
         nameSuffix: nameSuffix,
         indent: indent,
         isRoot: isRoot,
-        maxDepth: maxDepth,
-        tracker: &t
+        maxDepth: maxDepth
     )
-    return out
+}
+
+/// Dumps a value and everything in it with a list of steps instead of recursion.
+///
+/// Every level of a recursion would need several kilobytes of the stack in a debug build, and the
+/// threads of Swift concurrency only have 512 kilobytes. Another thread with a larger stack is not
+/// an option, because the code of the dumped types can depend on the current actor and on
+/// task-local values.
+private struct Dumper {
+    typealias Step = (inout Dumper) -> Void
+    typealias Transform = (inout Dumper, inout Mirror.Child, Int) -> Void
+
+    var tracker: ObjectTracker
+    private var out = ""
+    /// The outputs that wait for the end of a value that is dumped on its own.
+    private var outerOutputs: [String] = []
+    /// What is left to do. The last step is the next one.
+    private var steps: [Step] = []
+
+    init(tracker: ObjectTracker) {
+        self.tracker = tracker
+    }
+
+    mutating func dump(
+        _ value: Any,
+        name: String?,
+        nameSuffix: String,
+        indent: Int,
+        isRoot: Bool,
+        maxDepth: Int
+    ) -> String {
+        out = String(repeating: " ", count: indent)
+        write(value, name: name, nameSuffix: nameSuffix, indent: indent, isRoot: isRoot, maxDepth: maxDepth)
+        while let step = steps.popLast() {
+            step(&self)
+        }
+        return out
+    }
+
+    private mutating func write(_ text: String, indent: Int) {
+        out += text.utf8.contains(UInt8(ascii: "\n"))
+            ? text.replacingOccurrences(of: "\n", with: "\n" + String(repeating: " ", count: indent))
+            : text
+    }
+
+    /// Writes the start of a value, and adds steps for the rest.
+    ///
+    /// - Parameter indent: The indent of the lines after the first one.
+    private mutating func write( // swiftlint:disable:this cyclomatic_complexity
+        _ value: Any,
+        name: String?,
+        nameSuffix: String,
+        indent: Int,
+        isRoot: Bool,
+        maxDepth: Int
+    ) {
+        if let name {
+            write("\(name)\(nameSuffix) ", indent: indent)
+        }
+        let mirror = Mirror(customDumpReflecting: value)
+
+        switch (value, mirror.displayStyle) {
+            case let (value as Any.Type, _):
+                write("\(typeName(value)).self", indent: indent)
+
+            case let (value as any CustomDumpStringConvertible, _):
+                write(value.customDumpDescription, indent: indent)
+
+            case let (object as any _CustomDiffObject, _):
+                let item = object._objectIdentifier
+                let customType = object._customDiffType
+                let (_, value) = object._customDiffValues
+                let valueMirror = Mirror(customDumpReflecting: value)
+                let subjectType =
+                    customType.map { typeName($0) }
+                        ?? typeName(valueMirror.subjectType)
+                let (id, wasVisited) = tracker.visit(item, of: object, typeName: subjectType, startingAt: 1)
+                write("#\(id) ", indent: 0)
+                if wasVisited {
+                    write("\(subjectType)(↩︎)", indent: indent)
+                } else if customType != nil {
+                    writeChildren(
+                        of: valueMirror,
+                        prefix: "\(subjectType)(",
+                        suffix: ")",
+                        indent: indent,
+                        maxDepth: maxDepth,
+                        filter: macroPropertyFilter(for: value)
+                    )
+                } else {
+                    steps.append {
+                        $0.write(value, name: nil, nameSuffix: "", indent: indent, isRoot: false, maxDepth: maxDepth)
+                    }
+                }
+
+            case let (value as any CustomDumpRepresentable, _):
+                let value = value.customDumpValue
+                steps.append {
+                    $0.write(value, name: nil, nameSuffix: "", indent: indent, isRoot: false, maxDepth: maxDepth)
+                }
+
+            case let (value as AnyObject, .class?):
+                let item = ObjectIdentifier(value)
+                let subjectType = typeName(mirror.subjectType)
+                let (id, wasVisited) = tracker.visit(item, of: value, typeName: subjectType, startingAt: 0)
+                if id > 0 {
+                    write("#\(id) ", indent: 0)
+                }
+                if wasVisited {
+                    write("\(subjectType)(↩︎)", indent: indent)
+                } else {
+                    writeChildren(
+                        of: Mirror(value, children: mirror.childrenWithInherited),
+                        prefix: "\(subjectType)(",
+                        suffix: ")",
+                        indent: indent,
+                        maxDepth: maxDepth,
+                        filter: macroPropertyFilter(for: value)
+                    )
+                }
+
+            case (_, .collection?):
+                writeChildren(
+                    of: mirror,
+                    prefix: "[",
+                    suffix: "]",
+                    indent: indent,
+                    maxDepth: maxDepth,
+                    map: { _, child, offset in child.label = "[\(offset)]" }
+                )
+
+            case (_, .dictionary?):
+                if mirror.children.isEmpty {
+                    write("[:]", indent: indent)
+                } else {
+                    writeChildren(
+                        of: mirror,
+                        prefix: "[",
+                        suffix: "]",
+                        indent: indent,
+                        maxDepth: maxDepth,
+                        shouldSort: mirror.subjectType is any _UnorderedCollection.Type,
+                        map: { dumper, child, _ in
+                            guard let pair = dictionaryEntry(child) else {
+                                return
+                            }
+                            let key = _customDump(
+                                pair.key.base,
+                                name: nil,
+                                indent: 0,
+                                isRoot: false,
+                                maxDepth: maxDepth - 1,
+                                tracker: &dumper.tracker
+                            )
+                            child = (key, pair.value)
+                        }
+                    )
+                }
+
+            case (_, .enum?):
+                write(isRoot ? "\(typeName(mirror.subjectType))." : ".", indent: indent)
+                if let child = mirror.children.first {
+                    let childMirror = Mirror(customDumpReflecting: child.value)
+                    let associatedValuesMirror =
+                        childMirror.displayStyle == .tuple
+                            ? childMirror
+                            : Mirror(value, unlabeledChildren: [child.value], displayStyle: .tuple)
+                    writeChildren(
+                        of: associatedValuesMirror,
+                        prefix: "\(child.label ?? "@unknown")(",
+                        suffix: ")",
+                        indent: indent,
+                        maxDepth: maxDepth,
+                        map: { _, child, _ in removeTupleLabel(&child) }
+                    )
+                } else {
+                    write("\(value)", indent: indent)
+                }
+
+            case (_, .optional?):
+                if let value = mirror.children.first?.value {
+                    steps.append {
+                        $0.write(value, name: nil, nameSuffix: "", indent: indent, isRoot: false, maxDepth: maxDepth)
+                    }
+                } else {
+                    write("nil", indent: indent)
+                }
+
+            case (_, .set?):
+                writeChildren(
+                    of: mirror,
+                    prefix: "Set([",
+                    suffix: "])",
+                    indent: indent,
+                    maxDepth: maxDepth,
+                    shouldSort: mirror.subjectType is any _UnorderedCollection.Type
+                )
+
+            case (_, .struct?):
+                writeChildren(
+                    of: mirror,
+                    prefix: "\(typeName(mirror.subjectType))(",
+                    suffix: ")",
+                    indent: indent,
+                    maxDepth: maxDepth,
+                    filter: macroPropertyFilter(for: value)
+                )
+
+            case (_, .tuple?):
+                writeChildren(
+                    of: mirror,
+                    prefix: "(",
+                    suffix: ")",
+                    indent: indent,
+                    maxDepth: maxDepth,
+                    map: { _, child, _ in removeTupleLabel(&child) }
+                )
+
+            default:
+                write(leaf(value, isNamed: name != nil, maxDepth: maxDepth), indent: indent)
+        }
+    }
+
+    private mutating func writeChildren(
+        of mirror: Mirror,
+        prefix: String,
+        suffix: String,
+        indent: Int,
+        maxDepth: Int,
+        shouldSort: Bool = false,
+        filter isIncluded: (Mirror.Child) -> Bool = { _ in true },
+        map transform: @escaping Transform = { _, _, _ in }
+    ) {
+        write(prefix, indent: indent)
+        if mirror.children.isEmpty {
+            write(suffix, indent: indent)
+        } else if mirror.isSingleValueContainer {
+            outerOutputs.append(out)
+            out = ""
+            steps.append { dumper in
+                let childOut = dumper.out
+                dumper.out = dumper.outerOutputs.removeLast()
+                if !childOut.contains("\n") {
+                    dumper.write(childOut, indent: indent)
+                } else if maxDepth <= 0 {
+                    dumper.tracker.isTruncated = true
+                    dumper.write("…", indent: indent)
+                } else {
+                    dumper.write("\n\(childOut.indenting(by: 2))\n", indent: indent)
+                }
+                dumper.write(suffix, indent: indent)
+            }
+            let child = mirror.children[mirror.children.startIndex]
+            write(child.value, name: child.label, nameSuffix: ":", indent: 0, isRoot: false, maxDepth: maxDepth - 1)
+        } else if maxDepth <= 0 {
+            tracker.isTruncated = true
+            write("…\(suffix)", indent: indent)
+        } else {
+            var children = mirror.children.filter(isIncluded)
+            if shouldSort {
+                children = sortedByDump(children, maxDepth: maxDepth - 1, tracker: tracker)
+            }
+            write("\n", indent: indent)
+            writeChild(at: 0, of: children, suffix: suffix, indent: indent, maxDepth: maxDepth, map: transform)
+        }
+    }
+
+    private mutating func writeChild(
+        at offset: Int,
+        of children: [Mirror.Child],
+        suffix: String,
+        indent: Int,
+        maxDepth: Int,
+        map transform: @escaping Transform
+    ) {
+        guard offset < children.count else {
+            write(suffix, indent: indent)
+            return
+        }
+        steps.append {
+            $0.write(offset == children.count - 1 ? "\n" : ",\n", indent: indent)
+            $0.writeChild(
+                at: offset + 1,
+                of: children,
+                suffix: suffix,
+                indent: indent,
+                maxDepth: maxDepth,
+                map: transform
+            )
+        }
+        var child = children[offset]
+        transform(&self, &child, offset)
+        write("  ", indent: indent)
+        steps.append {
+            $0.write(
+                child.value,
+                name: child.label,
+                nameSuffix: ":",
+                indent: indent + 2,
+                isRoot: false,
+                maxDepth: maxDepth - 1
+            )
+        }
+    }
+
+    /// The text of a value without children.
+    private mutating func leaf(_ value: Any, isNamed: Bool, maxDepth: Int) -> String {
+        guard let value = String(stringProtocol: value) else {
+            return "\(value)"
+        }
+        if value.contains(where: \.isNewline) {
+            guard maxDepth > 0 else {
+                tracker.isTruncated = true
+                return "\"…\""
+            }
+            let hashes = String(repeating: "#", count: value.hashCount(isMultiline: true))
+            let indent = isNamed ? 2 : 0
+            return """
+            \(hashes)\"""
+            \(value.indenting(by: indent))
+            \("\"\"\"".indenting(by: indent))\(hashes)
+            """
+        }
+        if value.contains("\"") || value.contains("\\") {
+            let hashes = String(repeating: "#", count: max(value.hashCount(isMultiline: false), 1))
+            return "\(hashes)\"\(value)\"\(hashes)"
+        }
+        return value.debugDescription
+    }
+}
+
+/// Removes the label that the mirror of a tuple gives an element without one, such as `.0`.
+func removeTupleLabel(_ child: inout Mirror.Child) {
+    if child.label?.first == "." {
+        child.label = nil
+    }
 }
 
 func macroPropertyFilter(for value: Any) -> (Mirror.Child) -> Bool {
