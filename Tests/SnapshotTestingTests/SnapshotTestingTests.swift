@@ -250,6 +250,24 @@ final class SnapshotTestingTests: BaseTestCase {
                 landscapeSafeArea: .init(top: 0, left: 84, bottom: 34, right: 0),
                 landscapeHorizontalSizeClass: .compact
             )
+            assertDevice(
+                "iPhone 17e",
+                portrait: .iPhone17e,
+                landscape: .iPhone17e(.landscape),
+                portraitSize: .init(width: 390, height: 844),
+                portraitSafeArea: .init(top: 47, left: 0, bottom: 34, right: 0),
+                landscapeSafeArea: .init(top: 0, left: 47, bottom: 20, right: 47),
+                landscapeHorizontalSizeClass: .compact
+            )
+            assertDevice(
+                "iPhone 18 Pro Max",
+                portrait: .iPhone18ProMax,
+                landscape: .iPhone18ProMax(.landscape),
+                portraitSize: .init(width: 440, height: 956),
+                portraitSafeArea: .init(top: 62, left: 0, bottom: 34, right: 0),
+                landscapeSafeArea: .init(top: 0, left: 62, bottom: 20, right: 62),
+                landscapeHorizontalSizeClass: .regular
+            )
         #endif
     }
 

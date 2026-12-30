@@ -14,24 +14,33 @@
     #if os(iOS) || os(tvOS)
         /// The screen that a snapshot strategy simulates: its size, safe area and traits.
         ///
-        /// Presets describe iOS 27 and tvOS 27, except for these, which are frozen: `iPhoneSe` to
-        /// `iPhone16e`, `iPadMini`, `iPad9_7`, `iPad10_2`, `iPadPro10_5` and `iPadPro12_9`. Frozen presets
-        /// keep the values they were added with, which can differ slightly from current systems, so that
-        /// references don't change.
+        /// Presets describe iOS 27 and tvOS 27, except for the size and safe area of these, which are
+        /// frozen: `iPhoneSe` to `iPhone16e`, `iPadMini`, `iPad9_7`, `iPad10_2`, `iPadPro10_5` and
+        /// `iPadPro12_9`. Frozen sizes and safe areas are those the presets were added with, which can
+        /// differ slightly from current systems, so that they don't change references.
+        ///
+        /// iPhone presets default to portrait and iPad presets to landscape. `iPhoneSe` is the 2016
+        /// iPhone SE, at 320x568 points.
+        ///
+        /// iPhone presets use the medium text size, although devices default to large. iPad presets use
+        /// large. Both lay out from left to right. To change either, pass `traits:` to the strategy.
+        ///
+        /// Only `tv4K` sets a display scale. With the other presets, the image has the scale of the
+        /// simulator, so record and compare on simulators with the same scale, or set one with `traits:`.
         public struct ViewImageConfig: Sendable {
-            public enum Orientation {
+            public enum Orientation: Sendable, Hashable {
                 case landscape
                 case portrait
             }
 
-            public enum TabletOrientation {
-                public enum PortraitSplits {
+            public enum TabletOrientation: Sendable, Hashable {
+                public enum PortraitSplits: Sendable, Hashable {
                     case oneThird
                     case twoThirds
                     case full
                 }
 
-                public enum LandscapeSplits {
+                public enum LandscapeSplits: Sendable, Hashable {
                     case oneThird
                     case oneHalf
                     case twoThirds
@@ -180,6 +189,12 @@
                         landscapeHorizontalSizeClass: .compact,
                         forceTouchCapability: .available
                     )
+                }
+
+                public static let iPhone12Mini = iPhone13Mini
+
+                public static func iPhone12Mini(_ orientation: Orientation) -> ViewImageConfig {
+                    .iPhone13Mini(orientation)
                 }
 
                 public static let iPhone13Mini = ViewImageConfig.iPhone13Mini(.portrait)
@@ -370,6 +385,18 @@
                     )
                 }
 
+                public static let iPhone17e = ViewImageConfig.iPhone17e(.portrait)
+
+                public static func iPhone17e(_ orientation: Orientation) -> ViewImageConfig {
+                    modernIPhone(
+                        orientation,
+                        portraitSize: .init(width: 390, height: 844),
+                        portraitSafeArea: .init(top: 47, left: 0, bottom: 34, right: 0),
+                        landscapeSafeArea: .init(top: 0, left: 47, bottom: 20, right: 47),
+                        landscapeHorizontalSizeClass: .compact
+                    )
+                }
+
                 public static let iPhone18Pro = ViewImageConfig.iPhone18Pro(.portrait)
 
                 public static func iPhone18Pro(_ orientation: Orientation) -> ViewImageConfig {
@@ -380,6 +407,12 @@
                         landscapeSafeArea: .init(top: 0, left: 62, bottom: 20, right: 62),
                         landscapeHorizontalSizeClass: .compact
                     )
+                }
+
+                public static let iPhone18ProMax = iPhone17ProMax
+
+                public static func iPhone18ProMax(_ orientation: Orientation) -> ViewImageConfig {
+                    .iPhone17ProMax(orientation)
                 }
 
                 public static let iPhoneDuo = ViewImageConfig.iPhoneDuo(.portrait)
@@ -576,6 +609,19 @@
                     iPadMini6thGen(orientation)
                 }
 
+                public static let iPadMiniA20Pro = ViewImageConfig.iPadMiniA20Pro(.landscape)
+
+                /// Has no split view configurations.
+                public static func iPadMiniA20Pro(_ orientation: Orientation) -> ViewImageConfig {
+                    let size: CGSize = switch orientation {
+                        case .landscape:
+                            .init(width: 1158, height: 756)
+                        case .portrait:
+                            .init(width: 756, height: 1158)
+                    }
+                    return iPad(size: size, horizontalSizeClass: .regular)
+                }
+
                 public static let iPadA16 = ViewImageConfig.iPadA16(.landscape)
 
                 public static func iPadA16(_ orientation: Orientation) -> ViewImageConfig {
@@ -681,7 +727,7 @@
                     portraitOneThirdWidth: CGFloat,
                     hasRegularHalfWidth: Bool,
                     landscapeOneThirdWidth: CGFloat = 375,
-                    safeArea: UIEdgeInsets = .init(top: 32, left: 0, bottom: 20, right: 0)
+                    safeArea: UIEdgeInsets = modernIPadSafeArea
                 ) -> ViewImageConfig {
                     let size: CGSize
                     let horizontalSizeClass: UIUserInterfaceSizeClass
@@ -723,11 +769,23 @@
                                     horizontalSizeClass = .regular
                             }
                     }
-                    return .init(
+                    return iPad(size: size, horizontalSizeClass: horizontalSizeClass, safeArea: safeArea)
+                }
+
+                private static let modernIPadSafeArea = UIEdgeInsets(top: 32, left: 0, bottom: 20, right: 0)
+
+                private static func iPad(
+                    size: CGSize,
+                    horizontalSizeClass: UIUserInterfaceSizeClass,
+                    safeArea: UIEdgeInsets = modernIPadSafeArea
+                ) -> ViewImageConfig {
+                    .init(
                         safeArea: safeArea,
                         size: size,
                         traits: .merging([
                             .init(horizontalSizeClass: horizontalSizeClass),
+                            .init(layoutDirection: .leftToRight),
+                            .init(preferredContentSizeCategory: .large),
                             .init(verticalSizeClass: .regular),
                             .init(userInterfaceIdiom: .pad)
                         ])
