@@ -74,13 +74,15 @@
         ///
         /// ```
         /// curl \
-        ///   --request POST \
+        ///   --request "POST" \
         ///   --header "Accept: text/html" \
-        ///   --data 'pricing[billing]=monthly&pricing[lane]=individual' \
+        ///   --data "pricing[billing]=monthly&pricing[lane]=individual" \
         ///   "https://www.pointfree.co/subscribe"
         /// ```
         ///
-        /// Non-UTF-8 bodies are represented as Base64 text that is decoded and piped to cURL.
+        /// The command can be run in a script, or pasted into bash or zsh, to send the same request.
+        /// Bodies that cannot be passed as an argument, like binary data, are represented as Base64
+        /// text that is decoded and piped to cURL. A request that cURL cannot send fails.
         ///
         /// A request whose body is a stream cannot be snapshotted, because reading the stream would
         /// consume it. Set `httpBody` instead.
@@ -93,9 +95,15 @@
             guard let httpMethod = request.httpMethod else {
                 throw SnapshotError("URLRequest must have an HTTP method.")
             }
+            guard httpMethod.isHTTPToken else {
+                throw SnapshotError("cURL cannot send the HTTP method \"\(httpMethod)\", because it is not a valid token.")
+            }
+            // NB: URLSession sends nothing for an empty body of these methods.
+            let body = request.httpBody.flatMap { $0.isEmpty && ["GET", "HEAD"].contains(httpMethod) ? nil : $0 }
             switch httpMethod {
-                case "GET": break
-                case "HEAD": components.append("--head")
+                // NB: A body turns GET into POST, and `--head` refuses one.
+                case "GET" where body == nil: break
+                case "HEAD" where body == nil: components.append("--head")
                 default: components.append("--request \(shellQuoted(httpMethod))")
             }
 
@@ -105,14 +113,20 @@
                     guard let value = headers[field] else {
                         throw SnapshotError("URLRequest header missing value.")
                     }
-                    components.append("--header \(shellQuoted("\(field): \(value)"))")
+                    components.append(try curlHeader(field, value))
                 }
             }
 
             // Body
-            if let httpBodyData = request.httpBody {
-                if let httpBody = httpBodyData.losslessText {
-                    components.append("--data \(shellQuoted(httpBody))")
+            if let httpBodyData = body {
+                // NB: cURL calls every body a form, URLSession only that of a POST request.
+                if request.value(forHTTPHeaderField: "Content-Type") == nil, httpMethod != "POST" || httpBodyData.isEmpty {
+                    components.append("--header \(shellQuoted("Content-Type:"))")
+                }
+                // NB: Linux limits an argument to 128 KiB, including the NUL at its end.
+                if let httpBody = httpBodyData.losslessText, !httpBodyData.contains(0), httpBodyData.count < 131_072 {
+                    // NB: `--data` reads a file if its value starts with `@`.
+                    components.append("\(httpBody.utf8.first == UInt8(ascii: "@") ? "--data-raw" : "--data") \(shellQuoted(httpBody))")
                 } else {
                     // NB: Shell arguments cannot hold arbitrary bytes, so read the body from standard input.
                     components[0] = "printf %s \(shellQuoted(httpBodyData.base64EncodedString())) | base64 --decode | curl"
@@ -122,12 +136,23 @@
 
             // Cookies
             if let cookie = request.allHTTPHeaderFields?["Cookie"] {
-                components.append("--cookie \(shellQuoted(cookie))")
+                let header = try curlHeader("Cookie", cookie)
+                // NB: `--cookie` reads a file if its value starts with `@` or has no `=`.
+                let isFileName = cookie.utf8.first == UInt8(ascii: "@") || !cookie.utf8.contains(UInt8(ascii: "="))
+                components.append(isFileName ? header : "--cookie \(shellQuoted(cookie))")
             }
 
             // URL
             guard let url = request.url else {
                 throw SnapshotError("URLRequest must have a valid URL.")
+            }
+            guard ["http", "https", "ws", "wss"].contains(url.scheme?.lowercased()), url.host?.isEmpty == false else {
+                throw SnapshotError(
+                    "cURL can only send a URLRequest with an absolute HTTP, HTTPS, WS or WSS URL, not \"\(url.absoluteString)\"."
+                )
+            }
+            if url.hasDotSegments {
+                components.append("--path-as-is")
             }
             components.append(shellQuoted(url.absoluteStringSortingQueryItems))
 
@@ -135,13 +160,102 @@
         }
     }
 
+    private func curlHeader(_ field: String, _ value: String) throws -> String {
+        guard field.isHTTPToken else {
+            throw SnapshotError("cURL cannot send the HTTP header \"\(field)\", because its name is not a valid token.")
+        }
+        guard !value.utf8.contains(where: { [0, UInt8(ascii: "\n"), UInt8(ascii: "\r")].contains($0) }) else {
+            throw SnapshotError(
+                "cURL cannot send the HTTP header \"\(field)\", because its value contains a NUL or a line break."
+            )
+        }
+        // NB: `Field:` removes a header, `Field;` sends it without a value.
+        let isBlank = value.allSatisfy { $0 == " " || $0 == "\t" }
+        return "--header \(shellQuoted(isBlank ? "\(field);" : "\(field): \(value)"))"
+    }
+
+    /// The quotes around an argument of a shell command.
+    private enum ShellQuotes: String {
+        case single = "'"
+        case double = "\""
+
+        /// Quotes that sh, bash and zsh don't look into, both in scripts and in interactive shells.
+        init(for value: String) {
+            // NB: Interactive shells expand `!`, and `^` at the start of a line, inside double quotes.
+            let isExpanded = value.unicodeScalars.contains("!")
+                || value.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).contains { $0.first == "^" }
+            self = isExpanded ? .single : .double
+        }
+
+        func escape(_ scalar: Unicode.Scalar) -> String {
+            switch self {
+                case .single: scalar == "'" ? #"'\''"# : String(scalar)
+                case .double: ["\\", "\"", "$", "`"].contains(scalar) ? "\\\(scalar)" : String(scalar)
+            }
+        }
+
+        func substitute(_ command: String) -> String {
+            switch self {
+                case .single: "'\"$(\(command))\"'"
+                case .double: "$(\(command))"
+            }
+        }
+    }
+
     private func shellQuoted(_ value: String) -> String {
-        let escaped = value
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "$", with: "\\$")
-            .replacingOccurrences(of: "`", with: "\\`")
-        return "\"\(escaped)\""
+        let quotes = ShellQuotes(for: value)
+        var quoted = quotes.rawValue
+        var controlCharacters = ""
+
+        func appendControlCharacters() {
+            if !controlCharacters.isEmpty {
+                quoted += quotes.substitute("printf '\(controlCharacters)'")
+                controlCharacters = ""
+            }
+        }
+
+        // NB: Shells don't combine characters, so escape a quote even if an accent follows it.
+        for scalar in value.unicodeScalars {
+            if let escape = printfEscape(scalar) {
+                controlCharacters += escape
+            } else {
+                appendControlCharacters()
+                quoted += quotes.escape(scalar)
+            }
+        }
+        appendControlCharacters()
+        return quoted + quotes.rawValue
+    }
+
+    /// The escape sequence of a control character, which interactive shells take for a key press, like
+    /// Tab for completion.
+    private func printfEscape(_ scalar: Unicode.Scalar) -> String? {
+        switch scalar {
+            case "\n": return nil
+            case "\t": return #"\t"#
+            case "\r": return #"\r"#
+            case "\0" ..< " ",
+                 "\u{7F}":
+                let octal = String(scalar.value, radix: 8)
+                return "\\" + String(repeating: "0", count: 3 - octal.count) + octal
+            default: return nil
+        }
+    }
+
+    private extension String {
+        /// Whether the text is a token as defined by RFC 9110, like a method or the name of a header.
+        var isHTTPToken: Bool {
+            !isEmpty && utf8.allSatisfy { byte in
+                switch byte {
+                    case UInt8(ascii: "0") ... UInt8(ascii: "9"),
+                         UInt8(ascii: "A") ... UInt8(ascii: "Z"),
+                         UInt8(ascii: "a") ... UInt8(ascii: "z"):
+                        true
+                    default:
+                        "!#$%&'*+-.^_`|~".utf8.contains(byte)
+                }
+            }
+        }
     }
 
     private extension URLRequest {
@@ -167,6 +281,13 @@
     }
 
     private extension URL {
+        /// Whether the path has `.` or `..` segments, which cURL resolves unless told otherwise.
+        var hasDotSegments: Bool {
+            path(percentEncoded: true).split(separator: "/").contains { segment in
+                [".", ".."].contains(segment.removingPercentEncoding)
+            }
+        }
+
         /// The absolute string with the query items sorted by their decoded names.
         ///
         /// Rearranges the original text: `URLComponents` would encode the values anew, and lose those
