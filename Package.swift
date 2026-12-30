@@ -103,7 +103,9 @@ let package = Package(
             name: "InlineSnapshotTestingTests",
             dependencies: [
                 "InlineSnapshotTesting",
-                "SnapshotTestingCustomDump"
+                "SnapshotTestingCustomDump",
+                .product(name: "SwiftParser", package: "swift-syntax"),
+                .product(name: "SwiftSyntax", package: "swift-syntax")
             ]
         )
     ],

@@ -776,15 +776,54 @@ private extension InlineSnapshotRewriter {
 
     /// A multiline string literal with a value. The first line is not indented.
     private func literal(_ value: String, indentation: String) -> String {
-        let delimiter = String(repeating: "#", count: value.hashCount(isMultiline: true))
-        let lines = value
-            .replacingOccurrences(of: "\r", with: #"\\#(delimiter)r"#)
-            .indenting(with: indentation)
-        return """
-        \(delimiter)\"\"\"
-        \(lines)
-        \(indentation)\"\"\"\(delimiter)
-        """
+        let delimiter = String(repeating: "#", count: delimiterLength(for: value))
+        var literal = "\(delimiter)\"\"\"\n"
+        var isLineStart = true
+        for scalar in value.unicodeScalars {
+            if isLineStart, scalar != "\n" {
+                literal += indentation
+            }
+            isLineStart = scalar == "\n"
+            switch scalar {
+                case "\r":
+                    literal += "\\\(delimiter)r"
+                case "\n",
+                     "\t":
+                    literal.unicodeScalars.append(scalar)
+                case "\0" ..< " ",
+                     "\u{7F}":
+                    // NB: The compiler rejects other control characters in source files.
+                    literal += "\\\(delimiter)u{\(String(scalar.value, radix: 16, uppercase: true))}"
+                default:
+                    literal.unicodeScalars.append(scalar)
+            }
+        }
+        return literal + "\n\(indentation)\"\"\"\(delimiter)"
+    }
+
+    /// The number of `#` that keeps all backslashes and quotes of a value from ending or escaping
+    /// something in a literal: more than follow any backslash or any three quotes.
+    private func delimiterLength(for value: String) -> Int {
+        var length = 0
+        var quotes = 0
+        var pounds: Int?
+        for scalar in value.unicodeScalars {
+            quotes = scalar == "\"" ? quotes + 1 : 0
+            switch scalar {
+                case "\\":
+                    pounds = 0
+                case "\"":
+                    pounds = quotes >= 3 ? 0 : nil
+                case "#":
+                    pounds = pounds.map { $0 + 1 }
+                default:
+                    pounds = nil
+            }
+            if let pounds {
+                length = max(length, pounds + 1)
+            }
+        }
+        return length
     }
 
     private func range(of node: some SyntaxProtocol) -> Range<Int> {
