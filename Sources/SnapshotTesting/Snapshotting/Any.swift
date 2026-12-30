@@ -13,6 +13,10 @@ public extension Snapshotting where Format == String {
     /// ```
     /// User(bio: "Blobbed around the world.", id: 1, name: "Blobby")
     /// ```
+    ///
+    /// > Important: The order of sets and dictionaries, and the addresses in the default description of
+    /// > `NSObject` subclasses, change from run to run. See
+    /// > <doc:Snapshotting#Values-without-an-order>.
     static var description: Snapshotting {
         SimplySnapshotting.lines.pullback(String.init(describing:))
     }
@@ -20,6 +24,8 @@ public extension Snapshotting where Format == String {
 
 @available(macOS 10.13, watchOS 4.0, tvOS 11.0, *) public extension Snapshotting where Format == String {
     /// A snapshot strategy for comparing any structure based on their JSON representation.
+    ///
+    /// Keys are sorted. Arrays keep their order, so sort an array that you create from a set.
     static var json: Snapshotting {
         let options: JSONSerialization.WritingOptions = [
             .prettyPrinted,
@@ -42,8 +48,14 @@ public extension Snapshotting where Format == String {
     }
 }
 
+/// Removes the addresses of objects from the description of a view or view controller.
 func purgePointers(_ string: String) -> String {
+    // NB: Only match an address after the name of a class, like `<UIView: 0x…`, `<UIView 0x…`, or
+    //     `[ AF ] h=--- v=--- NSView 0x…` at the start of a line. Other text can be part of a label.
+    //     Objects are never in the first 4 GB of memory, so their addresses have 9 digits or more.
     string.replacingOccurrences(
-        of: ":?\\s*0x[\\da-f]+(\\s*)", with: "$1", options: .regularExpression
+        of: #"(?m)(<[\w.$]+|^ *\[[^\]\n]*\] h=\S+ v=\S+ [\w.$]+)(?::\s*|\s+)0x[\da-f]{9,16}\b"#,
+        with: "$1",
+        options: .regularExpression
     )
 }

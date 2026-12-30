@@ -1,6 +1,9 @@
+import Foundation
+
 public extension Snapshotting where Value: CaseIterable, Format == String {
     /// A strategy for snapshotting the output for every input of a function. The format of the
     /// snapshot is a comma-separated value (CSV) file that shows the mapping of inputs to outputs.
+    /// Every value is quoted, and a quote inside a value is doubled.
     ///
     /// - Parameter witness: A snapshotting value on the output of the function to be snapshot.
     /// - Returns: A snapshot strategy on functions `(Value) -> A` that feeds every possible input
@@ -43,7 +46,7 @@ public extension Snapshotting where Value: CaseIterable, Format == String {
             }
             .sequence()
             .map { rows in
-                rows.map { "\"\($0)\",\"\($1)\"" }
+                rows.map { "\(csvField("\($0)")),\(csvField($1))" }
                     .joined(separator: "\n")
             }
         }
@@ -52,4 +55,10 @@ public extension Snapshotting where Value: CaseIterable, Format == String {
 
         return snapshotting
     }
+}
+
+/// Quotes a value as defined by RFC 4180.
+private func csvField(_ value: String) -> String {
+    // NB: A literal search also finds a quote that a combining character follows.
+    "\"\(value.replacingOccurrences(of: "\"", with: "\"\"", options: .literal))\""
 }

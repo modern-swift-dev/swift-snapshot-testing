@@ -1,5 +1,20 @@
 # ``SnapshotTesting/Snapshotting``
 
+## Overview
+
+### Values without an order
+
+Swift sets and dictionaries have a different order in every run of the tests, so a strategy that
+prints them as they are fails at random. These strategies depend on the order:
+
+| Strategy | Depends on | Use instead |
+| --- | --- | --- |
+| `description` | The order of sets and dictionaries, and the addresses of `NSObject` subclasses that don't override `description` | The `customDump` strategy of the SnapshotTestingCustomDump module, which sorts sets and dictionaries and prints no addresses |
+| `json`, `plist` | The order of sets, and of dictionaries whose keys are neither strings nor integers, such as enums. They are encoded as arrays | `customDump`, or encode a sorted array. The keys of a dictionary can also conform to `CodingKeyRepresentable` |
+| `json(_:)` | The same, and the order of all keys unless the encoder's `outputFormatting` contains `.sortedKeys` | An encoder with `.sortedKeys` |
+| `func(into:)` | The order that the strategy for the output depends on | `.func(into: .customDump)` |
+| `lines` | The order in which you create the text | A text created from sorted values |
+
 ## Topics
 
 ### Strategies

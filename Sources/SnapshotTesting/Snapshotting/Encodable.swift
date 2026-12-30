@@ -21,6 +21,8 @@ public typealias PropertyListDecoder = Foundation.PropertyListDecoder
     ///   "name" : "Blobby"
     /// }
     /// ```
+    ///
+    /// > Important: Some sets and dictionaries have a random order. See <doc:Snapshotting#Values-without-an-order>.
     @available(iOS 11.0, macOS 10.13, tvOS 11.0, watchOS 4.0, *) static var json: Snapshotting {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -28,6 +30,9 @@ public typealias PropertyListDecoder = Foundation.PropertyListDecoder
     }
 
     /// A snapshot strategy for comparing encodable structures based on their JSON representation.
+    ///
+    /// > Important: Without `.sortedKeys`, all keys change their order at random. See
+    /// > <doc:Snapshotting#Values-without-an-order>.
     ///
     /// - Parameter encoder: A JSON encoder.
     static func json(_ encoder: JSONEncoder) -> Snapshotting {
@@ -70,6 +75,8 @@ public typealias PropertyListDecoder = Foundation.PropertyListDecoder
     /// </dict>
     /// </plist>
     /// ```
+    ///
+    /// > Important: Some sets and dictionaries have a random order. See <doc:Snapshotting#Values-without-an-order>.
     static var plist: Snapshotting {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .xml
@@ -79,13 +86,18 @@ public typealias PropertyListDecoder = Foundation.PropertyListDecoder
     /// A snapshot strategy for comparing encodable structures based on their property list
     /// representation.
     ///
-    /// - Parameter encoder: A property list encoder.
+    /// > Important: Some sets and dictionaries have a random order. See <doc:Snapshotting#Values-without-an-order>.
+    ///
+    /// - Parameter encoder: A property list encoder. Its `outputFormat` must be `.xml`, which is not the
+    ///   default.
     static func plist(_ encoder: PropertyListEncoder) -> Snapshotting {
         var snapshotting = SimplySnapshotting.lines.throwingPullback { (encodable: Value) in
             do {
                 let data = try encoder.encode(encodable)
                 guard let string = String(bytes: data, encoding: .utf8) else {
-                    throw SnapshotError("PropertyListEncoder must produce UTF-8 data")
+                    throw SnapshotError(
+                        "The encoder must produce text. Set the 'outputFormat' of the PropertyListEncoder to '.xml'."
+                    )
                 }
                 return string
             } catch {
