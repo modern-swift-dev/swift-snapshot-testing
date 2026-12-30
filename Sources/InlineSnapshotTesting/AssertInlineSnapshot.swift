@@ -431,12 +431,57 @@ private let installTestObserver: Void = {
     public var function: String
     public var line: UInt
     public var column: UInt
+
+    public init(
+        expected: String?,
+        actual: String?,
+        wasRecording: Bool,
+        syntaxDescriptor: InlineSnapshotSyntaxDescriptor,
+        function: String,
+        line: UInt,
+        column: UInt
+    ) {
+        self.expected = expected
+        self.actual = actual
+        self.wasRecording = wasRecording
+        self.syntaxDescriptor = syntaxDescriptor
+        self.function = function
+        self.line = line
+        self.column = column
+    }
+}
+
+/// The outcome of rewriting the inline snapshots of one source file.
+@_spi(Internals) public struct InlineSnapshotRewrite: Sendable {
+    /// The new source text.
+    public var source: String
+
+    /// The recordings that match no assertion in the source text.
+    public var unplaced: [InlineSnapshot]
+}
+
+/// Writes recordings into source text, without file access.
+@_spi(Internals) public func rewriteInlineSnapshots(
+    in source: String,
+    recordings: [InlineSnapshot]
+) -> InlineSnapshotRewrite {
+    let sourceFile = Parser.parse(source: source)
+    let snapshotRewriter = SnapshotRewriter(
+        snapshots: recordings.sorted {
+            $0.line != $1.line
+                ? $0.line < $1.line
+                : $0.syntaxDescriptor.trailingClosureOffset
+                < $1.syntaxDescriptor.trailingClosureOffset
+        },
+        sourceLocationConverter: SourceLocationConverter(fileName: "", tree: sourceFile)
+    )
+    let updatedSource = snapshotRewriter.visit(sourceFile).description
+    return InlineSnapshotRewrite(source: updatedSource, unplaced: snapshotRewriter.snapshots)
 }
 
 @_spi(Internals) public let inlineSnapshotState: LockIsolated<[File: [InlineSnapshot]]> = LockIsolated([:])
 
 private struct TestSource {
-    let source: String
     let sourceFile: SourceFileSyntax
     let sourceLocationConverter: SourceLocationConverter
 }
@@ -446,7 +491,6 @@ private func testSource(file: File) throws -> TestSource {
     let source = try String(contentsOfFile: filePath, encoding: .utf8)
     let sourceFile = Parser.parse(source: source)
     return TestSource(
-        source: source,
         sourceFile: sourceFile,
         sourceLocationConverter: SourceLocationConverter(fileName: filePath, tree: sourceFile)
     )
@@ -477,22 +521,12 @@ private func writeInlineSnapshots() {
         defer { inlineSnapshotState.removeAll() }
         for (file, snapshots) in inlineSnapshotState {
             let line = snapshots.first?.line ?? 1
-            guard let testSource = try? testSource(file: file) else {
+            guard let source = try? String(contentsOfFile: "\(file.path)", encoding: .utf8) else {
                 fatalError("Couldn't load snapshot from disk", file: file.path, line: line)
             }
-            let snapshotRewriter = SnapshotRewriter(
-                file: file,
-                snapshots: snapshots.sorted {
-                    $0.line != $1.line
-                        ? $0.line < $1.line
-                        : $0.syntaxDescriptor.trailingClosureOffset
-                        < $1.syntaxDescriptor.trailingClosureOffset
-                },
-                sourceLocationConverter: testSource.sourceLocationConverter
-            )
-            let updatedSource = snapshotRewriter.visit(testSource.sourceFile).description
+            let updatedSource = rewriteInlineSnapshots(in: source, recordings: snapshots).source
             do {
-                if !testSource.source.utf8.elementsEqual(updatedSource.utf8) {
+                if !source.utf8.elementsEqual(updatedSource.utf8) {
                     try updatedSource.write(toFile: "\(file.path)", atomically: true, encoding: .utf8)
                 }
             } catch {
@@ -512,7 +546,6 @@ private func firstTrailingClosureOffset(in arguments: LabeledExprListSyntax) -> 
 }
 
 private final class SnapshotRewriter: SyntaxRewriter {
-    let file: File
     var function: String?
     let indent: String
     let line: UInt?
@@ -522,11 +555,9 @@ private final class SnapshotRewriter: SyntaxRewriter {
     let wasRecording: Bool
 
     init(
-        file: File,
         snapshots: [InlineSnapshot],
         sourceLocationConverter: SourceLocationConverter
     ) {
-        self.file = file
         self.line = snapshots.first?.line
         self.wasRecording = snapshots.first?.wasRecording ?? false
         self.indent = String(
