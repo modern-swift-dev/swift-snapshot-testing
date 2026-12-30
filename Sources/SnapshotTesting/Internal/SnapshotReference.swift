@@ -80,7 +80,9 @@ struct SnapshotReference {
         options: SnapshotAssertionOptions,
         caller: SnapshotCaller
     ) throws -> SnapshotReference {
-        if !isSwiftTesting {
+        if isSwiftTesting {
+            XCTestStartObserver.noteSwiftTestingIsRunning()
+        } else {
             CleanCounterBetweenTestCases.registerIfNeeded()
         }
 
@@ -289,7 +291,7 @@ private let _counter = File.Counter()
 
 private let unscopedCounter = File.Counter()
 
-/// Whether this is a Swift Testing test without the `.snapshots` trait.
+/// Whether this is a Swift Testing test without the `.snapshots` trait, or a detached task.
 private var isMissingTrait: Bool {
     isSwiftTesting && File.counter == nil
 }
@@ -367,9 +369,9 @@ private func problemWithRecording(
         return """
         A test took this snapshot, or one that shares its numbers, more than once in this run. Without the \
         '.snapshots' trait, a repeated test can't be told apart from a new snapshot in a loop. Add the trait \
-        to the test or to its suite, for example '@Test(.snapshots)', or name the snapshot with 'named:'. If \
-        a helper of your own takes the snapshot, let it pass on 'fileID', 'file', 'testName', 'line' and \
-        'column'.
+        to the test or to its suite, for example '@Test(.snapshots)', or name the snapshot with 'named:', \
+        which a detached task always needs. If a helper of your own takes the snapshot, let it pass on \
+        'fileID', 'file', 'testName', 'line' and 'column'.
         """
     }
     return nil

@@ -91,8 +91,9 @@ import XCTest
 
         withSnapshotTesting(record: .all, referenceStorage: outerReferenceStorage) {
             XCTAssertEqual(
-                SnapshotTestingConfiguration.current?
-                    .diffTool?(currentFilePath: "old.png", failedFilePath: "new.png"),
+                (SnapshotTestingConfiguration.current?.diffTool ?? _diffTool)(
+                    currentFilePath: "old.png", failedFilePath: "new.png"
+                ),
                 """
                 @−
                 "file://old.png"

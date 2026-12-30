@@ -76,6 +76,7 @@
             testCase: Test.Case?,
             performing function: () async throws -> Void
         ) async throws {
+            await XCTestStartObserver.noteSwiftTestingIsRunning()
             try await withSnapshotTesting(
                 record: configuration.record,
                 diffTool: configuration.diffTool,

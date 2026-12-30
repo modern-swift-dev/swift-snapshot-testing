@@ -259,8 +259,9 @@ public struct SnapshotTestingConfiguration: Sendable {
 
     fileprivate var resolved: Self {
         Self(
-            record: record ?? Self.current?.record ?? _record,
-            diffTool: diffTool ?? Self.current?.diffTool ?? _diffTool,
+            // NB: Leave settings that no scope sets unspecified, so that the deprecated global ones still apply.
+            record: record ?? Self.current?.record,
+            diffTool: diffTool ?? Self.current?.diffTool,
             snapshotNaming: snapshotNaming ?? Self.current?.snapshotNaming,
             referenceStorage: referenceStorage ?? Self.current?.referenceStorage,
             locale: locale ?? Self.current?.locale,
@@ -378,8 +379,11 @@ public struct SnapshotTestingConfiguration: Sendable {
     public struct Record: Equatable, Sendable {
         private let storage: Storage
 
-        /// Creates a record mode from `all`, `failed`, `missing`, or `never`, the values of the
-        /// `SNAPSHOT_TESTING_RECORD` environment variable. Returns `nil` for any other string.
+        /// Creates a record mode from `all`, `failed`, `missing`, or `never`. Returns `nil` for any other
+        /// string.
+        ///
+        /// The `SNAPSHOT_TESTING_RECORD` environment variable takes the same values, in upper or lower
+        /// case. Assertions that use it fail if its value is unknown.
         public init?(rawValue: String) {
             switch rawValue {
                 case "all":

@@ -34,4 +34,33 @@ import XCTest
             XCTAssertTrue(String(bytes: data, encoding: .utf8)?.contains("+B") == true)
         }
     }
+
+    @available(*, deprecated) func testGlobalSettingsApplyInsideScopes() async throws {
+        let directory = try TemporaryDirectory()
+        defer { directory.remove() }
+        defer {
+            isRecording = false
+            diffTool = .default
+        }
+        try directory.write("A", to: "t.a.txt")
+        let options = SnapshotAssertionOptions(snapshotDirectory: directory.url.path)
+        func verify() -> String? {
+            verifySnapshot(of: "B", as: .lines, named: "a", options: options, testName: "t")
+        }
+
+        withSnapshotTesting(snapshotNaming: .numbered) {
+            isRecording = false
+            diffTool = "global"
+            XCTAssertEqual(verify()?.contains("global /"), true)
+
+            isRecording = true
+            XCTAssertTrue(isRecording)
+            withSnapshotTesting(record: .never, diffTool: "scoped") {
+                XCTAssertFalse(isRecording)
+                XCTAssertEqual(verify()?.contains("scoped /"), true)
+            }
+            XCTAssertEqual(verify()?.hasPrefix("Record mode is on."), true)
+        }
+        XCTAssertEqual(try directory.files(), ["t.a.txt": "B"])
+    }
 }

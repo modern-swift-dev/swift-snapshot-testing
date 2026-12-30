@@ -83,7 +83,13 @@ public struct InlineSnapshotAssertionOptions: Sendable {
     line: UInt = #line,
     column: UInt = #column
 ) {
-    let record = options.record ?? SnapshotTestingConfiguration.current?.record ?? _record
+    let record: SnapshotTestingConfiguration.Record
+    do {
+        record = try resolvedRecord(options.record)
+    } catch {
+        recordIssue("\(error)", fileID: fileID, filePath: filePath, line: line, column: column)
+        return
+    }
     withSnapshotTesting(record: record) {
         let _: Void = installTestObserver
         do {

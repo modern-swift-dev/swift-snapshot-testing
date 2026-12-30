@@ -12,19 +12,57 @@ import XCTest
 #endif
 
 private struct GlobalState {
-    var accessedSnapshotPaths: Set<URL>
-    var diffTool: SnapshotTestingConfiguration.DiffTool
-    var record: SnapshotTestingConfiguration.Record
+    var accessedSnapshotPaths: Set<URL> = []
+    var diffTool: SnapshotTestingConfiguration.DiffTool = .default
+    /// The mode set by the deprecated `isRecording`, which replaces the one of the environment.
+    var record: SnapshotTestingConfiguration.Record?
 }
 
-private let globalState: LockIsolated<GlobalState> = {
-    let record = ProcessInfo.processInfo.environment["SNAPSHOT_TESTING_RECORD"]
-        .flatMap(SnapshotTestingConfiguration.Record.init(rawValue:))
-        ?? .missing
-    return LockIsolated(
-        GlobalState(accessedSnapshotPaths: [], diffTool: .default, record: record)
-    )
+private let globalState = LockIsolated(GlobalState())
+
+/// The record mode of the `SNAPSHOT_TESTING_RECORD` environment variable, or `missing` without one.
+private let environmentRecord: Result<SnapshotTestingConfiguration.Record, SnapshotError> = {
+    let value = (ProcessInfo.processInfo.environment["SNAPSHOT_TESTING_RECORD"] ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !value.isEmpty else {
+        return .success(.missing)
+    }
+    guard let record = SnapshotTestingConfiguration.Record(rawValue: value.lowercased()) else {
+        return .failure(
+            SnapshotError(
+                """
+                Unknown record mode '\(value)' in the environment variable SNAPSHOT_TESTING_RECORD. \
+                Use 'all', 'failed', 'missing', or 'never'.
+                """
+            )
+        )
+    }
+    return .success(record)
 }()
+
+/// The record mode of an assertion, from its own option or else from the surrounding configuration.
+///
+/// Throws an error if the mode comes from the environment and is unknown. Such a mistake must not
+/// record references.
+@_spi(Internals) public func resolvedRecord(
+    _ record: SnapshotTestingConfiguration.Record?
+) throws -> SnapshotTestingConfiguration.Record {
+    try record ?? SnapshotTestingConfiguration.current?.record ?? configuredRecord ?? environmentRecord.get()
+}
+
+/// The record mode set by a trait or by the deprecated `isRecording`.
+private var configuredRecord: SnapshotTestingConfiguration.Record? {
+    #if canImport(Testing)
+        if let test = Test.current {
+            for trait in test.traits.reversed() {
+                if let record = (trait as? _SnapshotsTestTrait)?.configuration.record {
+                    return record
+                }
+            }
+        }
+    #endif
+    return globalState.withLock { $0.record }
+}
 
 /// The deduplicated reference file URLs read by snapshot assertions in this process.
 ///
@@ -86,25 +124,7 @@ public func resetAccessedSnapshotPaths() {
 }
 
 @_spi(Internals) public var _record: SnapshotTestingConfiguration.Record {
-    get {
-        #if canImport(Testing)
-            if let test = Test.current {
-                for trait in test.traits.reversed() {
-                    if let record = (trait as? _SnapshotsTestTrait)?.configuration.record {
-                        return record
-                    }
-                }
-            }
-        #endif
-        return __record
-    }
-    set {
-        __record = newValue
-    }
-}
-
-@_spi(Internals) public var __record: SnapshotTestingConfiguration.Record {
-    get { globalState.withLock { $0.record } }
+    get { configuredRecord ?? (try? environmentRecord.get()) ?? .never }
     set { globalState.withLock { $0.record = newValue } }
 }
 
@@ -821,7 +841,7 @@ public struct SnapshotAssertionOptions: Sendable {
         reference = try .reserve(
             naming: name, pathExtension: snapshotting.pathExtension, options: options, caller: caller
         )
-        record = options.record ?? SnapshotTestingConfiguration.current?.record ?? _record
+        record = try resolvedRecord(options.record)
         diffing = snapshotting.diffing
         self.options = options
         self.caller = caller
@@ -1189,6 +1209,10 @@ func snapshotArtifactsDirectory(
         named name: String,
         sourceLocation: SourceLocation
     ) {
+        // NB: Xcode crashes if an attachment belongs to no test, as in a detached task.
+        guard Test.current != nil else {
+            return
+        }
         Attachment.record(SnapshotAttachment(data: data), named: name, sourceLocation: sourceLocation)
     }
 
