@@ -24,7 +24,7 @@
         /// Asserts that every snapshot supplied by a preview provider matches its image reference.
         ///
         /// Snapshots using the ``PreviewSnapshotLayout/device`` layout require the overload that accepts a
-        /// `ViewImageConfig`.
+        /// `ViewImageConfig`. Fails if the provider has no snapshots or a preview renders nothing.
         @MainActor public func assertSnapshots(
             of provider: (some SnapshotProvider).Type,
             imageOptions: ImageSnapshotOptions = .init(),
@@ -62,6 +62,7 @@
         ///
         /// The device configuration is used by snapshots whose layout is
         /// ``PreviewSnapshotLayout/device``. Fixed and size-to-fit snapshots keep their declared layouts.
+        /// Fails if the provider has no snapshots or a preview renders nothing.
         @MainActor public func assertSnapshots(
             of provider: (some SnapshotProvider).Type,
             on deviceConfig: ViewImageConfig,
@@ -113,7 +114,8 @@
             line: UInt,
             column: UInt
         ) {
-            for (snapshot, name) in namedSnapshots(provider.resolvedSnapshots, of: provider) {
+            let snapshots = checkedSnapshots(of: provider, fileID: fileID, filePath: filePath, line: line, column: column)
+            for (snapshot, name) in namedSnapshots(snapshots, of: provider) {
                 guard let layout = snapshot.layout.snapshotTestingLayout(on: deviceConfig) else {
                     recordMissingDeviceConfiguration(
                         snapshot: snapshot,
@@ -134,7 +136,7 @@
                         settlingDelay: settlingDelay,
                         isOpaque: isOpaque,
                         prepare: prepare
-                    ),
+                    ).requiringContent(preview: snapshot.name, of: provider, layout: layout),
                     naming: .preview(name),
                     options: assertionOptions,
                     caller: SnapshotCaller(
@@ -148,6 +150,7 @@
         ///
         /// Snapshots are asserted in configuration-major order. Each reference file name contains the test,
         /// configuration, and snapshot names as separately sanitized segments.
+        /// Fails if the provider has no snapshots or a preview renders nothing.
         @MainActor public func assertSnapshots(
             of provider: (some SnapshotProvider).Type,
             configurations: [NamedViewImageConfig],
@@ -163,7 +166,7 @@
             line: UInt = #line,
             column: UInt = #column
         ) {
-            let snapshots = provider.resolvedSnapshots
+            let snapshots = checkedSnapshots(of: provider, fileID: fileID, filePath: filePath, line: line, column: column)
             guard validateSnapshotMatrix(
                 configurations: configurations,
                 snapshots: snapshots,
@@ -205,7 +208,7 @@
                             settlingDelay: settlingDelay,
                             isOpaque: isOpaque,
                             prepare: prepare
-                        ),
+                        ).requiringContent(preview: snapshot.name, of: provider, layout: layout),
                         naming: .preview(name),
                         options: assertionOptions,
                         caller: SnapshotCaller(
@@ -238,6 +241,10 @@
             line: UInt,
             column: UInt
         ) -> Bool {
+            // NB: `checkedSnapshots(of:)` has already recorded the failure.
+            guard !snapshots.isEmpty else {
+                return false
+            }
             guard !configurations.isEmpty else {
                 recordIssue(
                     "Snapshot configuration matrix must not be empty.",
@@ -304,7 +311,7 @@
         import AppKit
 
         /// Asserts that every fixed or size-to-fit snapshot supplied by a preview provider matches its
-        /// image reference.
+        /// image reference. Fails if the provider has no snapshots or a preview renders nothing.
         @MainActor public func assertSnapshots(
             of provider: (some SnapshotProvider).Type,
             imageOptions: ImageSnapshotOptions = .init(),
@@ -317,7 +324,8 @@
             line: UInt = #line,
             column: UInt = #column
         ) {
-            for (snapshot, name) in namedSnapshots(provider.resolvedSnapshots, of: provider) {
+            let snapshots = checkedSnapshots(of: provider, fileID: fileID, filePath: filePath, line: line, column: column)
+            for (snapshot, name) in namedSnapshots(snapshots, of: provider) {
                 guard let layout = snapshot.layout.snapshotTestingLayout else {
                     recordUnsupportedDeviceLayout(
                         snapshot: snapshot,
@@ -335,7 +343,7 @@
                         layout: layout,
                         isOpaque: isOpaque,
                         prepare: prepare
-                    ),
+                    ).requiringContent(preview: snapshot.name, of: provider, layout: layout),
                     naming: .preview(name),
                     options: assertionOptions,
                     caller: SnapshotCaller(
@@ -361,7 +369,7 @@
         import UIKit
 
         /// Asserts that every fixed or size-to-fit snapshot supplied by a preview provider matches its
-        /// image reference.
+        /// image reference. Fails if the provider has no snapshots or a preview renders nothing.
         @MainActor public func assertSnapshots(
             of provider: (some SnapshotProvider).Type,
             imageOptions: ImageSnapshotOptions = .init(),
@@ -373,7 +381,8 @@
             line: UInt = #line,
             column: UInt = #column
         ) {
-            for (snapshot, name) in namedSnapshots(provider.resolvedSnapshots, of: provider) {
+            let snapshots = checkedSnapshots(of: provider, fileID: fileID, filePath: filePath, line: line, column: column)
+            for (snapshot, name) in namedSnapshots(snapshots, of: provider) {
                 guard let layout = snapshot.layout.snapshotTestingLayout else {
                     recordUnsupportedDeviceLayout(
                         snapshot: snapshot,
@@ -386,7 +395,8 @@
                 }
                 assertSnapshot(
                     of: snapshot.view(),
-                    as: .image(options: imageOptions, layout: layout, isOpaque: isOpaque),
+                    as: .image(options: imageOptions, layout: layout, isOpaque: isOpaque)
+                        .requiringContent(preview: snapshot.name, of: provider, layout: layout),
                     naming: .preview(name),
                     options: assertionOptions,
                     caller: SnapshotCaller(
@@ -465,6 +475,93 @@
             )
         }
     #endif
+
+    /// The snapshots of `provider`, after recording a failure when it has none.
+    @MainActor private func checkedSnapshots(
+        of provider: (some SnapshotProvider).Type,
+        fileID: StaticString,
+        filePath: StaticString,
+        line: UInt,
+        column: UInt
+    ) -> [PreviewSnapshot] {
+        let snapshots = provider.resolvedSnapshots
+        if snapshots.isEmpty {
+            recordIssue(
+                "Preview provider '\(provider)' has no snapshots.",
+                fileID: fileID,
+                filePath: filePath,
+                line: line,
+                column: column
+            )
+        }
+        return snapshots
+    }
+
+    /// Remembers whether a preview was ever laid out with a size.
+    @MainActor private final class ContentProbe {
+        private(set) var hasSize = false
+
+        /// The background of a preview, which leaves its rendering unchanged.
+        func observe(_ geometry: GeometryProxy) -> Color {
+            if geometry.size.width > 0, geometry.size.height > 0 {
+                hasSize = true
+            }
+            return .clear
+        }
+    }
+
+    @MainActor private extension Snapshotting where Value == AnyView {
+        /// Fails, instead of returning an image, when the preview renders nothing.
+        ///
+        /// That is when none of it is laid out with a size and it draws nothing either. The preview is
+        /// observed while it is rendered, so content that depends on the traits or that appears after the
+        /// view does is taken into account.
+        func requiringContent(
+            preview name: String,
+            of provider: (some SnapshotProvider).Type,
+            layout: SwiftUISnapshotLayout
+        ) -> Self {
+            let error = SnapshotError("Preview '\(name)' of provider '\(provider)' renders nothing.")
+            let snapshot = snapshot
+            let toData = diffing.toData
+            var strategy = self
+            strategy.snapshot = { view in
+                let probe = ContentProbe()
+                // NB: Without the group, iOS gives the background of a lone `EmptyView` the whole canvas.
+                let observed = Group { view.background(GeometryReader { probe.observe($0) }) }
+                let rendering = snapshot(AnyView(observed))
+                return Async(start: { context, completion in
+                    rendering.start(context) { result in
+                        guard !probe.hasSize else {
+                            completion(result)
+                            return
+                        }
+                        guard case let .success(image) = result else {
+                            #if os(iOS) || os(tvOS)
+                                // NB: Errors, such as a missing host app, can happen before any layout.
+                                completion(result)
+                            #else
+                                // NB: `ImageRenderer` fails without saying why when there is nothing to render.
+                                completion(.failure(error))
+                            #endif
+                            return
+                        }
+                        // NB: A view that fits its content has no room to draw outside of it.
+                        if case .sizeThatFits = layout {
+                            completion(.failure(error))
+                            return
+                        }
+                        // NB: In a larger canvas, a view without a size can still draw around itself. The
+                        //     image then differs from the one of an empty stack.
+                        snapshot(AnyView(VStack {})).start(context) { blank in
+                            completion(blank.flatMap { toData(image) == toData($0) ? .failure(error) : .success(image) })
+                        }
+                    }
+                })
+            }
+            return strategy
+        }
+    }
 #else
     import SnapshotPreviews
 #endif
