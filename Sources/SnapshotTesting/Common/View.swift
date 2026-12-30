@@ -12,6 +12,12 @@
     #endif
 
     #if os(iOS) || os(tvOS)
+        /// The screen that a snapshot strategy simulates: its size, safe area and traits.
+        ///
+        /// Presets describe iOS 27 and tvOS 27, except for these, which are frozen: `iPhoneSe` to
+        /// `iPhone16e`, `iPadMini`, `iPad9_7`, `iPad10_2`, `iPadPro10_5` and `iPadPro12_9`. Frozen presets
+        /// keep the values they were added with, which can differ slightly from current systems, so that
+        /// references don't change.
         public struct ViewImageConfig: Sendable {
             public enum Orientation {
                 case landscape
@@ -347,7 +353,7 @@
                         orientation,
                         portraitSize: .init(width: 440, height: 956),
                         portraitSafeArea: .init(top: 62, left: 0, bottom: 34, right: 0),
-                        landscapeSafeArea: .init(top: 20, left: 62, bottom: 20, right: 62),
+                        landscapeSafeArea: .init(top: 0, left: 62, bottom: 20, right: 62),
                         landscapeHorizontalSizeClass: .regular
                     )
                 }
@@ -359,7 +365,7 @@
                         orientation,
                         portraitSize: .init(width: 420, height: 912),
                         portraitSafeArea: .init(top: 68, left: 0, bottom: 34, right: 0),
-                        landscapeSafeArea: .init(top: 20, left: 68, bottom: 29, right: 68),
+                        landscapeSafeArea: .init(top: 0, left: 68, bottom: 20, right: 68),
                         landscapeHorizontalSizeClass: .regular
                     )
                 }
@@ -675,7 +681,7 @@
                     portraitOneThirdWidth: CGFloat,
                     hasRegularHalfWidth: Bool,
                     landscapeOneThirdWidth: CGFloat = 375,
-                    safeArea: UIEdgeInsets = .init(top: 24, left: 0, bottom: 20, right: 0)
+                    safeArea: UIEdgeInsets = .init(top: 32, left: 0, bottom: 20, right: 0)
                 ) -> ViewImageConfig {
                     let size: CGSize
                     let horizontalSizeClass: UIUserInterfaceSizeClass
@@ -729,14 +735,14 @@
                 }
             #elseif os(tvOS)
                 public static let tv = ViewImageConfig(
-                    safeArea: .init(top: 60, left: 90, bottom: 60, right: 90),
+                    safeArea: .init(top: 60, left: 80, bottom: 60, right: 80),
                     size: .init(width: 1920, height: 1080),
                     traits: .init()
                 )
                 public static let tv4K = ViewImageConfig(
-                    safeArea: .init(top: 120, left: 180, bottom: 120, right: 180),
-                    size: .init(width: 3840, height: 2160),
-                    traits: .init()
+                    safeArea: .init(top: 60, left: 80, bottom: 60, right: 80),
+                    size: .init(width: 1920, height: 1080),
+                    traits: .init(displayScale: 2)
                 )
             #endif
         }

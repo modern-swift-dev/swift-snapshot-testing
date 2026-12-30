@@ -220,7 +220,7 @@ final class SnapshotTestingTests: BaseTestCase {
                 landscape: .iPhone17ProMax(.landscape),
                 portraitSize: .init(width: 440, height: 956),
                 portraitSafeArea: .init(top: 62, left: 0, bottom: 34, right: 0),
-                landscapeSafeArea: .init(top: 20, left: 62, bottom: 20, right: 62),
+                landscapeSafeArea: .init(top: 0, left: 62, bottom: 20, right: 62),
                 landscapeHorizontalSizeClass: .regular
             )
             assertDevice(
@@ -229,7 +229,7 @@ final class SnapshotTestingTests: BaseTestCase {
                 landscape: .iPhoneAir(.landscape),
                 portraitSize: .init(width: 420, height: 912),
                 portraitSafeArea: .init(top: 68, left: 0, bottom: 34, right: 0),
-                landscapeSafeArea: .init(top: 20, left: 68, bottom: 29, right: 68),
+                landscapeSafeArea: .init(top: 0, left: 68, bottom: 20, right: 68),
                 landscapeHorizontalSizeClass: .regular
             )
             assertDevice(
@@ -305,7 +305,7 @@ final class SnapshotTestingTests: BaseTestCase {
                     XCTAssertEqual(config.size, size, name)
                     XCTAssertEqual(
                         config.safeArea,
-                        .init(top: 24, left: 0, bottom: 20, right: 0),
+                        .init(top: 32, left: 0, bottom: 20, right: 0),
                         name
                     )
                     XCTAssertEqual(config.traits.horizontalSizeClass, horizontalSizeClass, name)
@@ -407,6 +407,16 @@ final class SnapshotTestingTests: BaseTestCase {
             )
             XCTAssertEqual(ViewImageConfig.iPadPro11.size, .init(width: 1194, height: 834))
             XCTAssertEqual(ViewImageConfig.iPadPro12_9.size, .init(width: 1366, height: 1024))
+        #endif
+    }
+
+    func testTVConfigs() {
+        #if os(tvOS)
+            XCTAssertEqual(ViewImageConfig.tv.size, .init(width: 1920, height: 1080))
+            XCTAssertEqual(ViewImageConfig.tv.safeArea, .init(top: 60, left: 80, bottom: 60, right: 80))
+            XCTAssertEqual(ViewImageConfig.tv4K.size, .init(width: 1920, height: 1080))
+            XCTAssertEqual(ViewImageConfig.tv4K.safeArea, .init(top: 60, left: 80, bottom: 60, right: 80))
+            XCTAssertEqual(ViewImageConfig.tv4K.traits.displayScale, 2)
         #endif
     }
 
