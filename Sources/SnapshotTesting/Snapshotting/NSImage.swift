@@ -16,39 +16,42 @@
                 toData: { requirePNGData($0) },
                 fromDataOptional: { NSImage(data: $0) },
                 diffV2: { old, new in
-                    // NB: Encode the new image at most once; comparison and failure artifacts share it.
-                    var cachedNewPNGData: Data?
-                    func newPNGData() -> Data? {
-                        if cachedNewPNGData == nil {
-                            cachedNewPNGData = NSImagePNGRepresentation(new)
+                    // NB: A test can compare many images before its own pool drains.
+                    autoreleasepool {
+                        // NB: Encode the new image at most once; comparison and failure artifacts share it.
+                        var cachedNewPNGData: Data?
+                        func newPNGData() -> Data? {
+                            if cachedNewPNGData == nil {
+                                cachedNewPNGData = NSImagePNGRepresentation(new)
+                            }
+                            return cachedNewPNGData
                         }
-                        return cachedNewPNGData
+                        guard let message = compare(
+                            old, new,
+                            newPNGData: newPNGData,
+                            precision: options.precision,
+                            perceptualPrecision: options.perceptualPrecision
+                        ) else {
+                            return nil
+                        }
+                        let difference = SnapshotTesting.diff(old, new)
+                        let oldAttachment = DiffAttachment.data(
+                            requirePNGData(old),
+                            name: "reference.png"
+                        )
+                        let newAttachment = DiffAttachment.data(
+                            newPNGData() ?? requirePNGData(new),
+                            name: "failure.png"
+                        )
+                        let differenceAttachment = DiffAttachment.data(
+                            requirePNGData(difference),
+                            name: "difference.png"
+                        )
+                        return (
+                            message,
+                            [oldAttachment, newAttachment, differenceAttachment]
+                        )
                     }
-                    guard let message = compare(
-                        old, new,
-                        newPNGData: newPNGData,
-                        precision: options.precision,
-                        perceptualPrecision: options.perceptualPrecision
-                    ) else {
-                        return nil
-                    }
-                    let difference = SnapshotTesting.diff(old, new)
-                    let oldAttachment = DiffAttachment.data(
-                        requirePNGData(old),
-                        name: "reference.png"
-                    )
-                    let newAttachment = DiffAttachment.data(
-                        newPNGData() ?? requirePNGData(new),
-                        name: "failure.png"
-                    )
-                    let differenceAttachment = DiffAttachment.data(
-                        requirePNGData(difference),
-                        name: "difference.png"
-                    )
-                    return (
-                        message,
-                        [oldAttachment, newAttachment, differenceAttachment]
-                    )
                 }
             )
         }
@@ -200,13 +203,9 @@
             return "Newly-taken snapshot does not match reference."
         }
         if perceptualPrecision < 1 {
-            guard let normalizedOldImage = oldContext.makeImage(),
-                  let normalizedNewImage = newerContext.makeImage() else {
-                return "Image data could not be normalized."
-            }
             return perceptuallyCompare(
-                CIImage(cgImage: normalizedOldImage),
-                CIImage(cgImage: normalizedNewImage),
+                oldContext,
+                newerContext,
                 pixelPrecision: precision,
                 perceptualPrecision: perceptualPrecision
             )

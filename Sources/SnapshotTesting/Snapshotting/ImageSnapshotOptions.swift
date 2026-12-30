@@ -10,6 +10,10 @@ public struct ImageSnapshotOptions: Sendable {
     #if !os(watchOS)
         /// The perceptual color precision required for each pixel, from `0` to `1`.
         /// Values below `1` enable perceptual comparison; `1` uses exact component comparison.
+        ///
+        /// The allowed CIE94 color difference is `(1 - perceptualPrecision) * 100`, where `100` is the
+        /// difference between black and white. For example, `0.98` allows a difference of 2, which is
+        /// just noticeable. Translucent pixels are compared on black and on white.
         public var perceptualPrecision: Float
     #endif
 

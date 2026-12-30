@@ -22,7 +22,46 @@ import XCTest
     }
 #endif
 
+#if os(macOS)
+    typealias PlatformImage = NSImage
+#elseif os(iOS) || os(tvOS)
+    typealias PlatformImage = UIImage
+#endif
+
 #if os(macOS) || os(iOS) || os(tvOS)
+    /// Creates an image with one point per pixel, whose origin is at the bottom left.
+    func drawnImage(
+        in colorSpaceName: CFString = CGColorSpace.sRGB,
+        width: Int,
+        height: Int,
+        draw: (CGContext) throws -> Void
+    ) throws -> PlatformImage {
+        let context = try bitmapContext(in: colorSpaceName, width: width, height: height)
+        try draw(context)
+        return platformImage(try XCTUnwrap(context.makeImage()))
+    }
+
+    /// Creates an image with one point per pixel.
+    func platformImage(_ image: CGImage) -> PlatformImage {
+        #if os(macOS)
+            NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+        #else
+            UIImage(cgImage: image)
+        #endif
+    }
+
+    private func bitmapContext(in colorSpaceName: CFString, width: Int, height: Int) throws -> CGContext {
+        try XCTUnwrap(CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: XCTUnwrap(CGColorSpace(name: colorSpaceName)),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+    }
+
     extension CGPath {
         /// Creates an approximation of a heart at a 45º angle with a circle above, using all available element types:
         static var heart: CGPath {
