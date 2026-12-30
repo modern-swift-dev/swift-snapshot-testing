@@ -26,10 +26,6 @@ private let globalState: LockIsolated<GlobalState> = {
     )
 }()
 
-enum SegmentedSnapshotName {
-    @TaskLocal static var components: [String]?
-}
-
 /// The deduplicated reference file URLs read by snapshot assertions in this process.
 ///
 /// Call ``resetAccessedSnapshotPaths()`` before collecting paths for a new test run. Do not reset
@@ -499,15 +495,48 @@ public struct SnapshotAssertionOptions: Sendable {
     line: UInt = #line,
     column: UInt = #column
 ) -> String? {
-    let caller = SnapshotCaller(fileID: fileID, filePath: filePath, testName: testName, line: line, column: column)
+    verifySnapshot(
+        of: try value(),
+        as: snapshotting,
+        naming: SnapshotName(name),
+        options: options,
+        caller: SnapshotCaller(fileID: fileID, filePath: filePath, testName: testName, line: line, column: column)
+    )
+}
+
+@MainActor private func verifySnapshot<Value>(
+    of value: @autoclosure () throws -> Value,
+    as snapshotting: Snapshotting<Value, some Any>,
+    naming name: SnapshotName,
+    options: SnapshotAssertionOptions,
+    caller: SnapshotCaller
+) -> String? {
     do {
-        let assertion = try SnapshotAssertion(named: name, snapshotting: snapshotting, options: options, caller: caller)
+        let assertion = try SnapshotAssertion(naming: name, snapshotting: snapshotting, options: options, caller: caller)
         return withSnapshotTesting(record: assertion.record, diffTool: options.diffTool) {
             assertion.failure(of: Result { try takeSnapshot(of: value(), as: snapshotting, timeout: options.timeout) })
         }
     } catch {
         return failureMessage(for: error)
     }
+}
+
+/// Asserts a snapshot whose name is more than a string, like the snapshot of a preview.
+@MainActor func assertSnapshot<Value>(
+    of value: @autoclosure () throws -> Value,
+    as snapshotting: Snapshotting<Value, some Any>,
+    naming name: SnapshotName,
+    options: SnapshotAssertionOptions,
+    caller: SnapshotCaller
+) {
+    guard let message = verifySnapshot(
+        of: try value(), as: snapshotting, naming: name, options: options, caller: caller
+    ) else {
+        return
+    }
+    recordIssue(
+        message, fileID: caller.fileID, filePath: caller.filePath, line: caller.line, column: caller.column
+    )
 }
 
 /// Verifies that a value matches a reference on disk, with each option passed as a separate
@@ -731,9 +760,10 @@ public struct SnapshotAssertionOptions: Sendable {
     line: UInt = #line,
     column: UInt = #column
 ) async -> String? {
+    let name = SnapshotName(name)
     let caller = SnapshotCaller(fileID: fileID, filePath: filePath, testName: testName, line: line, column: column)
     do {
-        let assertion = try SnapshotAssertion(named: name, snapshotting: snapshotting, options: options, caller: caller)
+        let assertion = try SnapshotAssertion(naming: name, snapshotting: snapshotting, options: options, caller: caller)
         return await withSnapshotTesting(record: assertion.record, diffTool: options.diffTool) {
             do {
                 return try await assertion.failure(
@@ -759,14 +789,14 @@ public struct SnapshotAssertionOptions: Sendable {
     private let caller: SnapshotCaller
 
     init(
-        named name: String?,
+        naming name: SnapshotName,
         snapshotting: Snapshotting<some Any, Format>,
         options: SnapshotAssertionOptions,
         caller: SnapshotCaller
     ) throws {
         // NB: Reserve the reference first, so that a failure doesn't shift the numbers of later snapshots.
         reference = try .reserve(
-            named: name, pathExtension: snapshotting.pathExtension, options: options, caller: caller
+            naming: name, pathExtension: snapshotting.pathExtension, options: options, caller: caller
         )
         record = options.record ?? SnapshotTestingConfiguration.current?.record ?? _record
         diffing = snapshotting.diffing
@@ -777,11 +807,11 @@ public struct SnapshotAssertionOptions: Sendable {
     /// The failure message of the assertion or, if the snapshot matches its reference, nil.
     func failure(of snapshot: Result<Format, any Error>) -> String? {
         do {
-            return try compare(
-                snapshot.get(), with: reference, diffing: diffing, record: record, options: options, caller: caller
+            return try reference.describe(
+                compare(snapshot.get(), with: reference, diffing: diffing, record: record, options: options, caller: caller)
             )
         } catch {
-            return failureMessage(for: error)
+            return reference.describe(failureMessage(for: error))
         }
     }
 }
@@ -798,16 +828,13 @@ public struct SnapshotAssertionOptions: Sendable {
     caller: SnapshotCaller
 ) throws -> String? {
     var diffable = snapshot
-    let name = reference.name
     let testName = reference.testName
     let snapshotFileUrl = reference.url
     let snapshotDirectoryUrl = snapshotFileUrl.deletingLastPathComponent()
     let explicitArtifactsDirectory = options.artifactsDirectory.flatMap {
         $0.allSatisfy(\.isWhitespace) ? nil : $0
     }
-    let sharedReferenceHint = reference.isShared
-        ? "\n\nEvery argument of this parameterized test uses the same name. Name each snapshot with 'named:'."
-        : ""
+    let hint = reference.hint.map { "\n\n\($0)" } ?? ""
     let fileManager = FileManager.default
     if !fileManager.fileExists(atPath: snapshotDirectoryUrl.path) {
         try fileManager.createDirectory(at: snapshotDirectoryUrl, withIntermediateDirectories: true)
@@ -905,7 +932,7 @@ public struct SnapshotAssertionOptions: Sendable {
 
             open "\(snapshotFileUrl.absoluteString)"
 
-            Re-run "\(testName)" to assert against the newly-recorded snapshot.\(sharedReferenceHint)
+            Re-run "\(testName)" to assert against the newly-recorded snapshot.\(hint)
             """
         }
     }
@@ -918,7 +945,7 @@ public struct SnapshotAssertionOptions: Sendable {
 
         open "\(snapshotFileUrl.absoluteString)"
 
-        Turn record mode off and re-run "\(testName)" to assert against the newly-recorded snapshot\(sharedReferenceHint)
+        Turn record mode off and re-run "\(testName)" to assert against the newly-recorded snapshot\(hint)
         """
     }
 
@@ -955,10 +982,13 @@ public struct SnapshotAssertionOptions: Sendable {
         failedFilePath: failedSnapshotFileUrl.path
     )
 
-    var failureMessage = if let name {
-        "Snapshot \"\(name)\" does not match reference."
-    } else {
-        "Snapshot does not match reference."
+    var failureMessage = switch reference.name {
+        case let .named(name):
+            "Snapshot \"\(name)\" does not match reference."
+        case let .preview(preview):
+            "Snapshot \"\(preview.name)\" does not match reference."
+        case .unnamed:
+            "Snapshot does not match reference."
     }
 
     if record == .failed {
@@ -974,7 +1004,7 @@ public struct SnapshotAssertionOptions: Sendable {
 
     \(diffMessage)
 
-    \(failure.trimmingCharacters(in: .whitespacesAndNewlines))\(sharedReferenceHint)
+    \(failure.trimmingCharacters(in: .whitespacesAndNewlines))\(hint)
     """
 }
 

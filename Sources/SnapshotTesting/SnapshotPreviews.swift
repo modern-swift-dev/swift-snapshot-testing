@@ -113,7 +113,7 @@
             line: UInt,
             column: UInt
         ) {
-            for snapshot in provider.resolvedSnapshots {
+            for (snapshot, name) in namedSnapshots(provider.resolvedSnapshots, of: provider) {
                 guard let layout = snapshot.layout.snapshotTestingLayout(on: deviceConfig) else {
                     recordMissingDeviceConfiguration(
                         snapshot: snapshot,
@@ -135,13 +135,11 @@
                         isOpaque: isOpaque,
                         prepare: prepare
                     ),
-                    named: snapshot.name,
+                    naming: .preview(name),
                     options: assertionOptions,
-                    fileID: fileID,
-                    file: filePath,
-                    testName: testName,
-                    line: line,
-                    column: column
+                    caller: SnapshotCaller(
+                        fileID: fileID, filePath: filePath, testName: testName, line: line, column: column
+                    )
                 )
             }
         }
@@ -179,7 +177,7 @@
             }
 
             for configuration in configurations {
-                for snapshot in snapshots {
+                for (snapshot, name) in namedSnapshots(snapshots, of: provider, on: configuration.name) {
                     guard let layout = snapshot.layout.snapshotTestingLayout(on: configuration.device) else {
                         recordMissingDeviceConfiguration(
                             snapshot: snapshot,
@@ -190,33 +188,30 @@
                         )
                         continue
                     }
-                    SegmentedSnapshotName.$components.withValue([configuration.name, snapshot.name]) {
-                        let traits = switch snapshot.layout {
-                            case .device:
-                                UITraitCollection()
-                            case .fixed,
-                                 .sizeThatFits:
-                                configuration.device.traits
-                        }
-                        assertSnapshot(
-                            of: snapshot.view(),
-                            as: .image(
-                                options: imageOptions,
-                                drawHierarchyInKeyWindow: drawHierarchyInKeyWindow,
-                                layout: layout,
-                                traits: traits,
-                                settlingDelay: settlingDelay,
-                                isOpaque: isOpaque,
-                                prepare: prepare
-                            ),
-                            options: assertionOptions,
-                            fileID: fileID,
-                            file: filePath,
-                            testName: testName,
-                            line: line,
-                            column: column
-                        )
+                    let traits = switch snapshot.layout {
+                        case .device:
+                            UITraitCollection()
+                        case .fixed,
+                             .sizeThatFits:
+                            configuration.device.traits
                     }
+                    assertSnapshot(
+                        of: snapshot.view(),
+                        as: .image(
+                            options: imageOptions,
+                            drawHierarchyInKeyWindow: drawHierarchyInKeyWindow,
+                            layout: layout,
+                            traits: traits,
+                            settlingDelay: settlingDelay,
+                            isOpaque: isOpaque,
+                            prepare: prepare
+                        ),
+                        naming: .preview(name),
+                        options: assertionOptions,
+                        caller: SnapshotCaller(
+                            fileID: fileID, filePath: filePath, testName: testName, line: line, column: column
+                        )
+                    )
                 }
             }
         }
@@ -267,7 +262,6 @@
             }
 
             var configurationNames = Set<String>()
-            var identities = Set<String>()
             for configuration in configurations {
                 let configurationSegment = sanitizePathComponent(configuration.name)
                 guard !configurationSegment.isEmpty else {
@@ -302,17 +296,6 @@
                         )
                         return false
                     }
-                    let identity = [testSegment, configurationSegment, snapshotSegment].joined(separator: ".")
-                    guard identities.insert(identity).inserted else {
-                        recordIssue(
-                            "Snapshot matrix generated duplicate identity '\(identity)'.",
-                            fileID: fileID,
-                            filePath: filePath,
-                            line: line,
-                            column: column
-                        )
-                        return false
-                    }
                 }
             }
             return true
@@ -334,7 +317,7 @@
             line: UInt = #line,
             column: UInt = #column
         ) {
-            for snapshot in provider.resolvedSnapshots {
+            for (snapshot, name) in namedSnapshots(provider.resolvedSnapshots, of: provider) {
                 guard let layout = snapshot.layout.snapshotTestingLayout else {
                     recordUnsupportedDeviceLayout(
                         snapshot: snapshot,
@@ -353,13 +336,11 @@
                         isOpaque: isOpaque,
                         prepare: prepare
                     ),
-                    named: snapshot.name,
+                    naming: .preview(name),
                     options: assertionOptions,
-                    fileID: fileID,
-                    file: filePath,
-                    testName: testName,
-                    line: line,
-                    column: column
+                    caller: SnapshotCaller(
+                        fileID: fileID, filePath: filePath, testName: testName, line: line, column: column
+                    )
                 )
             }
         }
@@ -392,7 +373,7 @@
             line: UInt = #line,
             column: UInt = #column
         ) {
-            for snapshot in provider.resolvedSnapshots {
+            for (snapshot, name) in namedSnapshots(provider.resolvedSnapshots, of: provider) {
                 guard let layout = snapshot.layout.snapshotTestingLayout else {
                     recordUnsupportedDeviceLayout(
                         snapshot: snapshot,
@@ -406,13 +387,11 @@
                 assertSnapshot(
                     of: snapshot.view(),
                     as: .image(options: imageOptions, layout: layout, isOpaque: isOpaque),
-                    named: snapshot.name,
+                    naming: .preview(name),
                     options: assertionOptions,
-                    fileID: fileID,
-                    file: filePath,
-                    testName: testName,
-                    line: line,
-                    column: column
+                    caller: SnapshotCaller(
+                        fileID: fileID, filePath: filePath, testName: testName, line: line, column: column
+                    )
                 )
             }
         }
@@ -430,6 +409,28 @@
             }
         }
     #endif
+
+    /// Gives the snapshots of a provider names that tell them apart from every other preview.
+    @MainActor private func namedSnapshots(
+        _ snapshots: [PreviewSnapshot],
+        of provider: (some SnapshotProvider).Type,
+        on configuration: String? = nil
+    ) -> [(PreviewSnapshot, PreviewSnapshotName)] {
+        var counts: [String: Int] = [:]
+        return snapshots.map { snapshot in
+            defer { counts[snapshot.name, default: 0] += 1 }
+            return (
+                snapshot,
+                PreviewSnapshotName(
+                    provider: String(describing: provider),
+                    providerID: ObjectIdentifier(provider),
+                    configuration: configuration,
+                    name: snapshot.name,
+                    duplicates: counts[snapshot.name, default: 0]
+                )
+            )
+        }
+    }
 
     #if os(iOS) || os(tvOS)
         private func recordMissingDeviceConfiguration(
