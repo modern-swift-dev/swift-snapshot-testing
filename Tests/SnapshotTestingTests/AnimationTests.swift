@@ -125,6 +125,46 @@ import XCTest
             XCTAssertLessThan(elapsed, 1)
         }
 
+        func testSettlingIgnoresOneLongBlockOfTheMainActor() async {
+            let timer = blockMainActor(for: 1, repeats: false)
+            defer { timer.invalidate() }
+
+            let settled = await snapshot(ColorCyclingView(changes: 10), settling: .untilStable(for: 0.25, timeout: 0.9))
+
+            XCTAssertEqual(redness(of: settled), 255)
+        }
+
+        func testSettlingIgnoresManyShortBlocksOfTheMainActor() async {
+            let timer = blockMainActor(for: 0.3, repeats: true)
+            defer { timer.invalidate() }
+
+            let settled = await snapshot(ColorCyclingView(changes: 10), settling: .untilStable(for: 0.25, timeout: 2))
+
+            XCTAssertEqual(redness(of: settled), 255)
+        }
+
+        func testSettlingDelayIgnoresABlockOfTheMainActor() async {
+            let timer = blockMainActor(for: 1, repeats: false)
+            defer { timer.invalidate() }
+            let viewController = UIViewController()
+            viewController.view = ColorCyclingView(changes: 10)
+
+            let settled = await run(
+                Snapshotting<UIViewController, UIImage>.image(on: probeConfig, settlingDelay: 0.8), on: viewController
+            )
+
+            XCTAssertEqual(redness(of: settled), 255)
+        }
+
+        /// Blocks the main actor on the run loop, as another test's work would.
+        private func blockMainActor(for duration: TimeInterval, repeats: Bool) -> Timer {
+            let timer = Timer(timeInterval: 0.001, repeats: repeats) { _ in
+                Thread.sleep(forTimeInterval: duration)
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            return timer
+        }
+
         private func snapshot(
             _ viewController: UIViewController,
             as animations: SnapshotTestingConfiguration.Animations

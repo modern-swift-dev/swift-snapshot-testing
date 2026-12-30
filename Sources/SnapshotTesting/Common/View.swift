@@ -1182,28 +1182,12 @@
                 }
 
                 if settlingDelay > 0 {
-                    runOnMainRunLoop(after: settlingDelay, takeSnapshot)
+                    waitInSteps(for: settlingDelay, on: .main) { _ in takeSnapshot() }
                 } else {
                     takeSnapshot()
                 }
             })
         }
-
-        /// Runs `work` on the main run loop after `delay`.
-        @MainActor private func runOnMainRunLoop(
-            after delay: TimeInterval,
-            _ work: @escaping @MainActor @Sendable () -> Void
-        ) {
-            // NB: Use a run loop timer because the main queue does not drain while a synchronous
-            //     Swift Testing test waits for the snapshot.
-            let timer = Timer(timeInterval: delay, repeats: false) { _ in
-                MainActor.assumeIsolated(work)
-            }
-            RunLoop.main.add(timer, forMode: .common)
-        }
-
-        /// The time between renders while waiting for a view to stabilize.
-        private let stabilitySamplingInterval: TimeInterval = 0.05
 
         /// Renders an image once, or until it stops changing when `settling` asks for it.
         @MainActor private func renderSettled(
@@ -1217,12 +1201,12 @@
                 completion(image)
                 return
             }
-            let now = Date()
             renderUntilStable(
                 after: image,
-                unchangedSince: now,
+                time: WaitedTime(),
+                unchangedSince: 0,
                 quietPeriod: quietPeriod,
-                deadline: now.addingTimeInterval(timeout),
+                timeout: timeout,
                 context: context,
                 render: render,
                 completion: completion
@@ -1231,28 +1215,34 @@
 
         @MainActor private func renderUntilStable(
             after previous: UIImage,
-            unchangedSince: Date,
+            time: WaitedTime,
+            unchangedSince: TimeInterval,
             quietPeriod: TimeInterval,
-            deadline: Date,
+            timeout: TimeInterval,
             context: SnapshotContext,
             render: @escaping @MainActor @Sendable () -> UIImage,
             completion: @escaping @MainActor @Sendable (UIImage) -> Void
         ) {
-            runOnMainRunLoop(after: stabilitySamplingInterval) {
+            var time = time
+            guard let step = time.nextStep(of: timeout) else {
+                completion(previous)
+                return
+            }
+            waitForStep(step, on: .main) { [time] in
                 guard !context.isCancelled else {
                     return
                 }
                 let image = render()
-                let now = Date()
-                let unchangedSince = image.hasSamePixels(as: previous) ? unchangedSince : now
-                if now.timeIntervalSince(unchangedSince) >= quietPeriod || now >= deadline {
+                let unchangedSince = image.hasSamePixels(as: previous) ? unchangedSince : time.seconds
+                if time.seconds - unchangedSince >= quietPeriod {
                     completion(image)
                 } else {
                     renderUntilStable(
                         after: image,
+                        time: time,
                         unchangedSince: unchangedSince,
                         quietPeriod: quietPeriod,
-                        deadline: deadline,
+                        timeout: timeout,
                         context: context,
                         render: render,
                         completion: completion

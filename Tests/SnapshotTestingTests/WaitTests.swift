@@ -17,4 +17,31 @@ class WaitTests: BaseTestCase {
 
         assertSnapshot(of: (), as: .wait(for: 1.5, on: strategy))
     }
+
+    func testWaitInsideOfStrategyIsNotInterrupted() async {
+        // NB: An interrupted `wait(for:timeout:)` fails the test.
+        let strategy = Snapshotting<Void, String>(pathExtension: "txt", diffing: .lines, asyncSnapshot: { _ in
+            Async { callback in
+                Self.runLater(after: 0.01) {
+                    let ready = self.expectation(description: "Ready")
+                    Self.runLater(after: 0.5) { ready.fulfill() }
+                    self.wait(for: [ready], timeout: 30)
+                    callback("done")
+                }
+            }
+        })
+
+        let failure = verifySnapshot(of: (), as: strategy, named: "a", options: .init(record: .never))
+
+        XCTAssertEqual(
+            failure, "No reference was found on disk. New snapshot was not recorded because recording is disabled"
+        )
+    }
+
+    private static func runLater(after delay: TimeInterval, _ work: @escaping @MainActor @Sendable () -> Void) {
+        let timer = Timer(fire: Date(timeIntervalSinceNow: delay), interval: 0, repeats: false) { _ in
+            MainActor.assumeIsolated(work)
+        }
+        RunLoop.current.add(timer, forMode: .common)
+    }
 }

@@ -130,7 +130,8 @@ public struct SnapshotAssertionOptions: Sendable {
     /// Setting a directory here also stops missing references, and references re-recorded by
     /// ``SnapshotTestingConfiguration/Record-swift.struct/failed``, from being written.
     public var artifactsDirectory: String?
-    /// The number of seconds to wait for the strategy to produce the snapshot.
+    /// The number of seconds to wait for the strategy to produce the snapshot. Time in which other work
+    /// keeps the main actor busy doesn't count.
     public var timeout: TimeInterval
 
     /// Creates assertion options. A `nil` argument leaves the corresponding setting to the

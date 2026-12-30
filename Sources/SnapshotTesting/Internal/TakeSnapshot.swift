@@ -17,9 +17,13 @@ struct SnapshotError: LocalizedError, CustomStringConvertible {
 /// The error thrown when a snapshot is not taken in time.
 @_spi(Internals) public struct SnapshotTimeoutError: LocalizedError {
     let timeout: TimeInterval
+    /// The time in which other work kept the main actor busy, which is not part of the timeout.
+    let busyTime: TimeInterval
+    /// Whether the assertion itself kept work from running on the main actor.
+    let isMainActorBlocked: Bool
 
     public var errorDescription: String? {
-        """
+        var description = """
         Exceeded timeout of \(timeout) seconds waiting for snapshot.
 
         This can happen when an asynchronously rendered view (like a web view) has not loaded. \
@@ -27,6 +31,78 @@ struct SnapshotError: LocalizedError, CustomStringConvertible {
         timeout is unavoidable, consider setting the "timeout" parameter of "assertSnapshot" to \
         a higher value.
         """
+        if isMainActorBlocked {
+            description += """
+            \n
+            A synchronous assertion blocks the main actor while it waits. If the snapshot needs the main \
+            actor to finish, use 'assertSnapshotAsync' instead.
+            """
+        }
+        // NB: Every step ends a little late, so only mention more than that.
+        if busyTime >= timeout / 2 {
+            description += """
+            \n
+            Other work kept the main actor busy for another \(String(format: "%.1f", busyTime)) seconds, which \
+            don't count towards the timeout. Tests that run at the same time can slow the snapshot down.
+            """
+        }
+        return description
+    }
+}
+
+/// The time that has been waited, counted in short steps.
+///
+/// A step that ends late counts only for its planned length. The main actor was busy in the rest of it,
+/// so nothing that the snapshot waits for could happen there either.
+struct WaitedTime {
+    private static let step: TimeInterval = 0.05
+
+    private(set) var seconds: TimeInterval = 0
+
+    /// Counts the next step of a wait.
+    ///
+    /// - Returns: The length of the step, or `nil` if the whole duration has been waited.
+    mutating func nextStep(of duration: TimeInterval) -> TimeInterval? {
+        guard seconds < duration else {
+            return nil
+        }
+        let step = min(Self.step, duration - seconds)
+        seconds += step
+        return step
+    }
+}
+
+/// Runs `work` on a run loop after one step.
+///
+/// The main queue does not drain while a synchronous Swift Testing test waits for a snapshot, but its
+/// run loop does. On Linux such a test does not even run on the main thread.
+@MainActor func waitForStep(
+    _ step: TimeInterval,
+    on runLoop: RunLoop,
+    then work: @escaping @MainActor @Sendable () -> Void
+) {
+    // NB: Pass an explicit fire date because `Timer(timeInterval:repeats:block:)` fires immediately on Linux.
+    let timer = Timer(fire: Date(timeIntervalSinceNow: step), interval: 0, repeats: false) { _ in
+        MainActor.assumeIsolated(work)
+    }
+    runLoop.add(timer, forMode: .common)
+}
+
+/// Runs `work` on a run loop after a duration, which can change in the meantime.
+@MainActor func waitInSteps(
+    for duration: @autoclosure @escaping @MainActor @Sendable () -> TimeInterval,
+    after time: WaitedTime = WaitedTime(),
+    on runLoop: RunLoop,
+    then work: @escaping @MainActor @Sendable (WaitedTime) -> Void
+) {
+    var time = time
+    guard let step = time.nextStep(of: duration()) else {
+        work(time)
+        return
+    }
+    // NB: A timer fires on the run loop that it was added to.
+    waitForStep(step, on: runLoop) { [time] in
+        waitInSteps(for: duration(), after: time, on: .current, then: work)
     }
 }
 
@@ -50,27 +126,22 @@ struct SnapshotError: LocalizedError, CustomStringConvertible {
     }
 
     func wait(for duration: TimeInterval, then work: @escaping @MainActor @Sendable () -> Void) {
+        waitingTime += duration
         switch waiting {
             case .blocking:
-                let expectation = XCTestExpectation(description: "Wait")
-                // NB: Use a timer on the current run loop, which `XCTWaiter` services. The main queue
-                //     does not drain while a synchronous Swift Testing test waits for the snapshot,
-                //     and on Linux such a test does not run on the main thread. Pass an explicit fire
-                //     date because `Timer(timeInterval:repeats:block:)` fires immediately on Linux.
-                let timer = Timer(
-                    fire: Date(timeIntervalSinceNow: duration),
-                    interval: 0,
-                    repeats: false
-                ) { _ in
-                    expectation.fulfill()
+                // NB: Don't use `XCTWaiter`. The timeout of a waiter around the assertion would end it early.
+                var isDone = false
+                waitInSteps(for: duration, on: .current) { _ in isDone = true }
+                while !isDone {
+                    _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
                 }
-                RunLoop.current.add(timer, forMode: .common)
-                _ = XCTWaiter.wait(for: [expectation], timeout: duration + 1)
                 work()
             case .suspending:
-                waitingTime += duration
                 Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(duration))
+                    var time = WaitedTime()
+                    while let step = time.nextStep(of: duration) {
+                        try? await Task.sleep(for: .seconds(step))
+                    }
                     guard !isCancelled else {
                         return
                     }
@@ -97,19 +168,39 @@ struct SnapshotError: LocalizedError, CustomStringConvertible {
     timeout: TimeInterval
 ) throws -> Format {
     let context = SnapshotContext()
-    let tookSnapshot = XCTestExpectation(description: "Took snapshot")
+    let isOver = XCTestExpectation(description: "Took snapshot or exceeded timeout")
+    isOver.assertForOverFulfill = false
     var result: Result<Format, any Error>?
     snapshotting.snapshot(value).start(context) {
         result = $0
-        tookSnapshot.fulfill()
+        isOver.fulfill()
     }
     // NB: Most strategies complete synchronously, so only wait when the snapshot is still pending.
-    let waiterResult = result != nil ? .completed : XCTWaiter.wait(for: [tookSnapshot], timeout: timeout)
+    var timedOut: WaitedTime?
+    let start = Date()
+    let earlierWaitingTime = context.waitingTime
+    if result == nil {
+        waitInSteps(
+            for: result == nil ? timeout + context.waitingTime - earlierWaitingTime : 0,
+            on: .current
+        ) { time in
+            timedOut = time
+            isOver.fulfill()
+        }
+        // NB: Let the timer above end this wait. When a waiter reaches a timeout of its own, it interrupts the
+        //     waiters that a strategy runs inside of it. Linux doesn't accept an infinite timeout.
+        _ = XCTWaiter.wait(for: [isOver], timeout: 1_000_000_000)
+    }
     guard let result else {
         context.cancel()
-        throw waiterResult == .timedOut
-            ? SnapshotTimeoutError(timeout: timeout)
-            : SnapshotError("Couldn't snapshot value")
+        guard let timedOut else {
+            throw SnapshotError("Couldn't snapshot value")
+        }
+        throw SnapshotTimeoutError(
+            timeout: timeout,
+            busyTime: Date().timeIntervalSince(start) - timedOut.seconds,
+            isMainActorBlocked: isSwiftTesting
+        )
     }
     return try result.get()
 }
@@ -129,19 +220,21 @@ struct SnapshotError: LocalizedError, CustomStringConvertible {
     let context = SnapshotContext(waiting: .suspending)
     let pending = PendingSnapshot<Format>()
     let timeoutTask = Task { @MainActor in
-        var elapsed: TimeInterval = 0
-        while elapsed < timeout + context.waitingTime {
-            let remaining = timeout + context.waitingTime - elapsed
-            guard (try? await Task.sleep(for: .seconds(remaining))) != nil else {
+        let start = Date()
+        var time = WaitedTime()
+        while let step = time.nextStep(of: timeout + context.waitingTime) {
+            guard (try? await Task.sleep(for: .seconds(step))) != nil else {
                 return
             }
-            elapsed += remaining
         }
         guard pending.result == nil else {
             return
         }
         context.cancel()
-        pending.finish(.failure(SnapshotTimeoutError(timeout: timeout)))
+        let busyTime = Date().timeIntervalSince(start) - time.seconds
+        pending.finish(
+            .failure(SnapshotTimeoutError(timeout: timeout, busyTime: busyTime, isMainActorBlocked: false))
+        )
     }
     defer { timeoutTask.cancel() }
     await withCheckedContinuation { continuation in

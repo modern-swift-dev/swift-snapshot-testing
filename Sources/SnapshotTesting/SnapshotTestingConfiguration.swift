@@ -340,6 +340,9 @@ public struct SnapshotTestingConfiguration: Sendable {
         /// changes `timeout` seconds after the first render, the last render is used. Keep the
         /// timeout shorter than the snapshot assertion's timeout.
         ///
+        /// Time in which the main actor is busy, for example with rendering or with another test, counts
+        /// towards neither the quiet period nor the timeout, because the content can't change then.
+        ///
         /// Settling applies to UIKit and SwiftUI image snapshots on iOS and tvOS.
         case untilStable(for: TimeInterval = 0.25, timeout: TimeInterval = 2)
     }
