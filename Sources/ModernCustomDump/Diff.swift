@@ -115,7 +115,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
             collapseUnchanged: Bool,
             filter isIncluded: (Mirror.Child) -> Bool = { _ in true },
             areEquivalent: (Mirror.Child, Mirror.Child) -> Bool = { $0.label == $1.label },
-            areInIncreasingOrder: ((Mirror.Child, Mirror.Child) -> Bool)? = nil,
+            isUnordered: Bool = false,
             map transform: (inout Mirror.Child, Int) -> Void = { _, _ in }
         ) {
             var lhsChildren = Array(lhsMirror.children)
@@ -209,9 +209,9 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                 to: &out
             )
 
-            if let areInIncreasingOrder {
-                lhsChildren.sort(by: areInIncreasingOrder)
-                rhsChildren.sort(by: areInIncreasingOrder)
+            if isUnordered {
+                lhsChildren = sortedByDump(lhsChildren, maxDepth: .max, tracker: tracker)
+                rhsChildren = sortedByDump(rhsChildren, maxDepth: .max, tracker: tracker)
             }
 
             let difference = rhsChildren.difference(from: lhsChildren, by: areEquivalent)
@@ -226,7 +226,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                 guard collapseUnchanged else {
                     return
                 }
-                if areInIncreasingOrder == nil, unchangedBuffer.count == 1 {
+                if !isUnordered, unchangedBuffer.count == 1 {
                     let child = unchangedBuffer[0]
                     print(
                         _customDump(
@@ -241,7 +241,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                         terminator: rhsOffset - 1 == rhsChildren.count - 1 ? "\n" : "\(elementSeparator)\n",
                         to: &out
                     )
-                } else if areInIncreasingOrder != nil && unchangedBuffer.count == 1
+                } else if isUnordered && unchangedBuffer.count == 1
                     || unchangedBuffer.count > 1 {
                     print(
                         "… (\(unchangedBuffer.count) unchanged)"
@@ -270,7 +270,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                     continue
                 }
 
-                if areInIncreasingOrder == nil {
+                if !isUnordered {
                     flushUnchanged()
                 }
 
@@ -358,6 +358,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                 let lhsItem = lhs._objectIdentifier
                 let rhsItem = rhs._objectIdentifier
                 if lhsItem == rhsItem {
+                    let object = lhs
                     let customType = lhs._customDiffType
                     let (lhs, rhs) = lhs._customDiffValues
                     let lhsMirror = Mirror(customDumpReflecting: lhs)
@@ -383,7 +384,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                         )
                     } else {
                         let id = id
-                        tracker.visitedItems.insert(lhsItem)
+                        tracker.visit(lhsItem, of: object)
                         occurrence += 1
                         diffChildren(
                             lhs: lhs,
@@ -523,44 +524,15 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                     elementSeparator: ",",
                     collapseUnchanged: true,
                     areEquivalent: {
-                        guard let lhs = $0.value as? (key: AnyHashable, value: Any),
-                              let rhs = $1.value as? (key: AnyHashable, value: Any) else {
+                        guard let lhs = dictionaryEntry($0),
+                              let rhs = dictionaryEntry($1) else {
                             return isMirrorEqual($0.value, $1.value)
                         }
                         return lhs.key == rhs.key
                     },
-                    areInIncreasingOrder: lhsMirror.subjectType is any _UnorderedCollection.Type
-                        ? {
-                            let (lhsValue, rhsValue): (Any, Any)
-                            if let lhs = $0.value as? (key: AnyHashable, value: Any),
-                               let rhs = $1.value as? (key: AnyHashable, value: Any) {
-                                lhsValue = lhs.key.base
-                                rhsValue = rhs.key.base
-                            } else {
-                                lhsValue = $0.value
-                                rhsValue = $1.value
-                            }
-                            let lhsDump = _customDump(
-                                lhsValue,
-                                name: nil,
-                                indent: 0,
-                                isRoot: false,
-                                maxDepth: 1,
-                                tracker: &tracker
-                            )
-                            let rhsDump = _customDump(
-                                rhsValue,
-                                name: nil,
-                                indent: 0,
-                                isRoot: false,
-                                maxDepth: 1,
-                                tracker: &tracker
-                            )
-                            return lhsDump < rhsDump
-                        }
-                        : nil,
+                    isUnordered: lhsMirror.subjectType is any _UnorderedCollection.Type,
                     map: { child, _ in
-                        guard let pair = child.value as? (key: AnyHashable, value: Any) else {
+                        guard let pair = dictionaryEntry(child) else {
                             return
                         }
                         child = (
@@ -643,27 +615,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                     areEquivalent: {
                         isIdentityEqual($0.value, $1.value) || isMirrorEqual($0.value, $1.value)
                     },
-                    areInIncreasingOrder: lhsMirror.subjectType is any _UnorderedCollection.Type
-                        ? {
-                            let lhsDump = _customDump(
-                                $0.value,
-                                name: nil,
-                                indent: 0,
-                                isRoot: false,
-                                maxDepth: 1,
-                                tracker: &tracker
-                            )
-                            let rhsDump = _customDump(
-                                $1.value,
-                                name: nil,
-                                indent: 0,
-                                isRoot: false,
-                                maxDepth: 1,
-                                tracker: &tracker
-                            )
-                            return lhsDump < rhsDump
-                        }
-                        : nil
+                    isUnordered: lhsMirror.subjectType is any _UnorderedCollection.Type
                 )
 
             case (_, .struct?, _, .struct?):

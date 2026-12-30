@@ -29,7 +29,7 @@ extension Mirror {
 }
 
 func isMirrorEqual(_ lhs: Any, _ rhs: Any) -> Bool {
-    var visitedPairs: Set<MirrorPair> = []
+    var visitedPairs: [MirrorPair: (Any, Any)] = [:]
     return isMirrorEqual(lhs, rhs, visitedPairs: &visitedPairs)
 }
 
@@ -52,15 +52,16 @@ private func mirrorIdentifier(_ value: Any) -> ObjectIdentifier? {
 private func isMirrorEqual(
     _ lhs: Any,
     _ rhs: Any,
-    visitedPairs: inout Set<MirrorPair>
+    visitedPairs: inout [MirrorPair: (Any, Any)]
 ) -> Bool {
     if let lhsIdentifier = mirrorIdentifier(lhs),
        let rhsIdentifier = mirrorIdentifier(rhs) {
         let pair = MirrorPair(lhs: lhsIdentifier, rhs: rhsIdentifier)
-        if visitedPairs.contains(pair) {
+        if visitedPairs[pair] != nil {
             return true
         }
-        visitedPairs.insert(pair)
+        // NB: The dictionary also keeps the objects alive, so no other object can get their address.
+        visitedPairs[pair] = (lhs, rhs)
     }
     guard let lhs = lhs as? any Equatable else {
         let lhsType = type(of: lhs)

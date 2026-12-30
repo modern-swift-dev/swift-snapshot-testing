@@ -49,7 +49,17 @@ public extension String {
 struct ObjectTracker {
     var idPerItem: [ObjectIdentifier: UInt] = [:]
     var occurrencePerType: [String: UInt] = [:]
-    var visitedItems: Set<ObjectIdentifier> = []
+    /// Whether the maximum depth hid a part of a value.
+    var isTruncated = false
+    private(set) var visitedItems: Set<ObjectIdentifier> = []
+    /// Keeps the visited objects alive. A new object could get the address of a freed one, and with
+    /// it the same identifier.
+    private var visitedValues: [Any] = []
+
+    mutating func visit(_ item: ObjectIdentifier, of value: Any) {
+        visitedItems.insert(item)
+        visitedValues.append(value)
+    }
 }
 
 /// Dumps the given value's contents using its mirror to the specified output stream.
@@ -121,7 +131,6 @@ struct ObjectTracker {
             suffix: String,
             shouldSort: Bool,
             filter isIncluded: (Mirror.Child) -> Bool = { _ in true },
-            by areInIncreasingOrder: (Mirror.Child, Mirror.Child) -> Bool = { _, _ in false },
             map transform: (inout Mirror.Child, Int) -> Void = { _, _ in }
         ) {
             out.write(prefix)
@@ -140,6 +149,7 @@ struct ObjectTracker {
                     )
                     if childOut.contains("\n") {
                         if maxDepth <= 0 {
+                            tracker.isTruncated = true
                             out.write("…")
                         } else {
                             out.write("\n")
@@ -150,13 +160,14 @@ struct ObjectTracker {
                         out.write(childOut)
                     }
                 } else if maxDepth <= 0 {
+                    tracker.isTruncated = true
                     out.write("…")
                 } else {
                     out.write("\n")
                     var children = Array(mirror.children)
                     children.removeAll(where: { !isIncluded($0) })
                     if shouldSort {
-                        children.sort(by: areInIncreasingOrder)
+                        children = sortedByDump(children, maxDepth: maxDepth - 1, tracker: tracker)
                     }
                     for (offset, var child) in children.enumerated() {
                         transform(&child, offset)
@@ -189,6 +200,7 @@ struct ObjectTracker {
             case let (value as any _CustomDiffObject, _):
                 let item = value._objectIdentifier
                 let customType = value._customDiffType
+                let object = value
                 let (_, value) = value._customDiffValues
                 let valueMirror = Mirror(customDumpReflecting: value)
                 let subjectType =
@@ -210,7 +222,7 @@ struct ObjectTracker {
                 if tracker.visitedItems.contains(item) {
                     out.write("\(subjectType)(↩︎)")
                 } else {
-                    tracker.visitedItems.insert(item)
+                    tracker.visit(item, of: object)
                     occurrence += 1
                     if customType != nil {
                         dumpChildren(
@@ -262,7 +274,7 @@ struct ObjectTracker {
                 if tracker.visitedItems.contains(item) {
                     out.write("\(typeName(mirror.subjectType))(↩︎)")
                 } else {
-                    tracker.visitedItems.insert(item)
+                    tracker.visit(item, of: value)
                     occurrence += 1
                     var children = Array(mirror.children)
 
@@ -299,32 +311,8 @@ struct ObjectTracker {
                         of: mirror,
                         prefix: "[", suffix: "]",
                         shouldSort: mirror.subjectType is any _UnorderedCollection.Type,
-                        by: {
-                            guard let (lhsKey, _) = $0.value as? (key: AnyHashable, value: Any),
-                                  let (rhsKey, _) = $1.value as? (key: AnyHashable, value: Any) else {
-                                return false
-                            }
-
-                            let lhsDump = _customDump(
-                                lhsKey.base,
-                                name: nil,
-                                indent: 0,
-                                isRoot: false,
-                                maxDepth: 1,
-                                tracker: &tracker
-                            )
-                            let rhsDump = _customDump(
-                                rhsKey.base,
-                                name: nil,
-                                indent: 0,
-                                isRoot: false,
-                                maxDepth: 1,
-                                tracker: &tracker
-                            )
-                            return lhsDump < rhsDump
-                        },
                         map: { child, _ in
-                            guard let pair = child.value as? (key: AnyHashable, value: Any) else {
+                            guard let pair = dictionaryEntry(child) else {
                                 return
                             }
                             let key = _customDump(
@@ -382,26 +370,7 @@ struct ObjectTracker {
                 dumpChildren(
                     of: mirror,
                     prefix: "Set([", suffix: "])",
-                    shouldSort: mirror.subjectType is any _UnorderedCollection.Type,
-                    by: {
-                        let lhs = _customDump(
-                            $0.value,
-                            name: nil,
-                            indent: 0,
-                            isRoot: false,
-                            maxDepth: 1,
-                            tracker: &tracker
-                        )
-                        let rhs = _customDump(
-                            $1.value,
-                            name: nil,
-                            indent: 0,
-                            isRoot: false,
-                            maxDepth: 1,
-                            tracker: &tracker
-                        )
-                        return lhs < rhs
-                    }
+                    shouldSort: mirror.subjectType is any _UnorderedCollection.Type
                 )
 
             case (_, .struct?):
@@ -430,6 +399,7 @@ struct ObjectTracker {
                 if let value = String(stringProtocol: value) {
                     if value.contains(where: \.isNewline) {
                         if maxDepth <= 0 {
+                            tracker.isTruncated = true
                             out.write("\"…\"")
                         } else {
                             let hashes = String(repeating: "#", count: value.hashCount(isMultiline: true))
