@@ -97,8 +97,7 @@
                                 hostingController.safeAreaRegions = []
                             }
 
-                            let maxSize = CGSize(width: 0.0, height: 0.0)
-                            config.size = hostingController.sizeThatFits(in: maxSize)
+                            config.size = fittingSize(of: hostingController, traits: effectiveTraits)
 
                             controller = hostingController
                         }
@@ -293,6 +292,30 @@
                         content
                 }
             }
+        }
+    #endif
+
+    #if os(iOS) || os(tvOS)
+        /// The size that `controller` fits its content to with `traits`.
+        @MainActor private func fittingSize(
+            of controller: UIHostingController<some Any>,
+            traits: UITraitCollection
+        ) -> CGSize {
+            guard traits != UITraitCollection() else {
+                return controller.sizeThatFits(in: .zero)
+            }
+            // NB: SwiftUI only reads the traits of a view in a window. This one is never shown.
+            let window = UIWindow()
+            let parent = UIViewController()
+            parent.view.addSubview(controller.view)
+            addChild(controller, to: parent, traits: traits)
+            window.addSubview(parent.view)
+            controller.view.layoutIfNeeded()
+            let size = controller.sizeThatFits(in: .zero)
+            controller.willMove(toParent: nil)
+            controller.view.removeFromSuperview()
+            controller.removeFromParent()
+            return size
         }
     #endif
 

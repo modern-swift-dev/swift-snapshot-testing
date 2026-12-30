@@ -38,6 +38,9 @@
 
             public var safeArea: UIEdgeInsets
             public var size: CGSize?
+            /// The traits of the simulated device. A trait that a strategy's `traits:` sets wins over the
+            /// one here. `traits:` cannot set one back to its default value, because UIKit does not tell
+            /// that apart from a trait that is not set.
             public var traits: UITraitCollection
 
             public init(
@@ -738,12 +741,6 @@
             #endif
         }
 
-        extension UITraitCollection {
-            static func merging(_ traitCollections: [UITraitCollection]) -> UITraitCollection {
-                UITraitCollection(traitsFrom: traitCollections)
-            }
-        }
-
         public extension UITraitCollection {
             #if os(iOS)
                 static func iPhoneSe(_ orientation: ViewImageConfig.Orientation) -> UITraitCollection {
@@ -1365,6 +1362,12 @@
             return UIGraphicsImageRenderer(bounds: bounds, format: format)
         }
 
+        @MainActor func addChild(_ child: UIViewController, to parent: UIViewController, traits: UITraitCollection) {
+            parent.addChild(child)
+            parent.setOverrideTraitCollection(traits, forChild: child)
+            child.didMove(toParent: parent)
+        }
+
         /// Hosts `viewController` as the child of a temporary root view controller of `window`.
         ///
         /// - Parameter safeArea: The safe area to give the hosted view controller instead of the
@@ -1394,9 +1397,7 @@
                     viewController.view.trailingAnchor.constraint(equalTo: rootViewController.view.trailingAnchor)
                 ])
             }
-            rootViewController.addChild(viewController)
-            rootViewController.setOverrideTraitCollection(traits, forChild: viewController)
-            viewController.didMove(toParent: rootViewController)
+            addChild(viewController, to: rootViewController, traits: traits)
 
             window.rootViewController = rootViewController
             if let safeArea {
