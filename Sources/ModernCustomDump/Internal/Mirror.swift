@@ -1,4 +1,18 @@
 extension Mirror {
+    /// The children, and for a class also the ones of its superclasses, which come first.
+    var childrenWithInherited: [Child] {
+        var children = Array(self.children)
+        guard displayStyle == .class else {
+            return children
+        }
+        var superclassMirror = self.superclassMirror
+        while let mirror = superclassMirror {
+            children.insert(contentsOf: mirror.children, at: 0)
+            superclassMirror = mirror.superclassMirror
+        }
+        return children
+    }
+
     var isSingleValueContainer: Bool {
         switch self.displayStyle {
             case .collection?,
@@ -6,8 +20,8 @@ extension Mirror {
                  .set?:
                 return false
             default:
-                guard self.children.count == 1,
-                      let child = self.children.first else {
+                let children = childrenWithInherited
+                guard children.count == 1, let child = children.first else {
                     return false
                 }
                 var value = child.value
@@ -38,7 +52,8 @@ private struct MirrorPair: Hashable {
     let rhs: ObjectIdentifier
 }
 
-private func mirrorIdentifier(_ value: Any) -> ObjectIdentifier? {
+/// The identifier of an object, or `nil` for any other value.
+func mirrorIdentifier(_ value: Any) -> ObjectIdentifier? {
     if let value = value as? any _CustomDiffObject {
         return value._objectIdentifier
     }
@@ -70,14 +85,22 @@ private func isMirrorEqual(
         }
         let lhsMirror = Mirror(customDumpReflecting: lhs)
         let rhsMirror = Mirror(customDumpReflecting: rhs)
+        let lhsChildren = lhsMirror.childrenWithInherited
+        let rhsChildren = rhsMirror.childrenWithInherited
         guard lhsMirror.subjectType == rhsMirror.subjectType,
-              lhsMirror.children.count == rhsMirror.children.count else {
+              lhsChildren.count == rhsChildren.count else {
             return false
         }
-        guard !lhsMirror.children.isEmpty, !rhsMirror.children.isEmpty else {
+        guard !lhsChildren.isEmpty else {
             return String(describing: lhs) == String(describing: rhs)
         }
-        for (lhsChild, rhsChild) in zip(lhsMirror.children, rhsMirror.children) {
+        // NB: Other unordered collections are equatable.
+        if let lhsValues = valuePerKey(of: lhs, lhsMirror), let rhsValues = valuePerKey(of: rhs, rhsMirror) {
+            return lhsValues.allSatisfy { key, lhsValue in
+                rhsValues[key].map { isMirrorEqual(lhsValue, $0, visitedPairs: &visitedPairs) } ?? false
+            }
+        }
+        for (lhsChild, rhsChild) in zip(lhsChildren, rhsChildren) {
             guard lhsChild.label == rhsChild.label,
                   isMirrorEqual(lhsChild.value, rhsChild.value, visitedPairs: &visitedPairs) else {
                 return false

@@ -11,6 +11,22 @@ func dictionaryEntry(_ child: Mirror.Child) -> (key: AnyHashable, value: Any)? {
     child.value as? (key: AnyHashable, value: Any)
 }
 
+/// The values of a dictionary of any type, or `nil` for any other value.
+func valuePerKey(of value: Any, _ mirror: Mirror) -> [AnyHashable: Any]? {
+    // NB: The cast also succeeds for an optional dictionary, but the children of its mirror are others.
+    mirror.displayStyle == .dictionary ? (value as? any AnyDictionary)?.valuePerKey : nil
+}
+
+private protocol AnyDictionary {
+    var valuePerKey: [AnyHashable: Any] { get }
+}
+
+extension Dictionary: AnyDictionary {
+    fileprivate var valuePerKey: [AnyHashable: Any] {
+        [AnyHashable: Any](self.map { ($0, $1) }, uniquingKeysWith: { first, _ in first })
+    }
+}
+
 /// Sorts the elements of an unordered collection by what a dump shows of them, so that the order
 /// is the same in every process.
 ///

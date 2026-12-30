@@ -1,16 +1,14 @@
-func isIdentityEqual(_ lhs: Any, _ rhs: Any) -> Bool {
-    if let lhs = lhs as? any _CustomDiffObject,
-       let rhs = rhs as? any _CustomDiffObject {
-        return lhs._objectIdentifier == rhs._objectIdentifier
+/// The identity of an object to diff or of an identifiable value, or `nil` when the value has none.
+func identity(of value: Any) -> AnyHashable? {
+    struct Identity: Hashable {
+        let type: ObjectIdentifier
+        let id: AnyHashable
     }
-    guard let lhs = lhs as? any Identifiable else {
-        return false
+    func open<Value: Identifiable>(_ value: Value) -> AnyHashable {
+        Identity(type: ObjectIdentifier(Value.self), id: value.id)
     }
-    func open<LHS: Identifiable>(_ lhs: LHS) -> Bool {
-        guard let rhs = rhs as? LHS else {
-            return false
-        }
-        return lhs.id == rhs.id
+    if let object = value as? any _CustomDiffObject {
+        return object._objectIdentifier
     }
-    return open(lhs)
+    return (value as? any Identifiable).map { open($0) }
 }

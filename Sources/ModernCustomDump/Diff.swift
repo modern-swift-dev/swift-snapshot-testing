@@ -36,12 +36,12 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
         _ rhs: Any,
         lhsName: String?,
         rhsName: String?,
-        separator: String,
+        separator: Separator,
         indent: Int,
         isRoot: Bool
     ) -> String {
         let rhsName = rhsName ?? lhsName
-        guard lhsName != rhsName || !isMirrorEqual(lhs, rhs) else {
+        guard !isMirrorEqual(lhs, rhs) else {
             return _customDump(
                 lhs,
                 name: rhsName,
@@ -50,7 +50,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                 maxDepth: 0,
                 tracker: &tracker
             )
-            .appending(separator)
+            .appending(separator.both)
             .indenting(with: format.both + " ")
         }
 
@@ -81,8 +81,8 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                     rhs.append(" as \(typeName(rhsMirror.subjectType))")
                 }
             }
-            lhs.append(separator)
-            rhs.append(separator)
+            lhs.append(separator.first)
+            rhs.append(separator.second)
 
             print(
                 lhs.indenting(with: format.first + " "),
@@ -114,12 +114,20 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
             elementSeparator: String,
             collapseUnchanged: Bool,
             filter isIncluded: (Mirror.Child) -> Bool = { _ in true },
-            areEquivalent: (Mirror.Child, Mirror.Child) -> Bool = { $0.label == $1.label },
+            matching: ChildMatching = .labels,
             isUnordered: Bool = false,
-            map transform: (inout Mirror.Child, Int) -> Void = { _, _ in }
+            map transform: (inout Mirror.Child, Int, _ isUnchanged: Bool) -> Void = { _, _, _ in }
         ) {
-            var lhsChildren = Array(lhsMirror.children)
-            var rhsChildren = Array(rhsMirror.children)
+            var lhsChildren = lhsMirror.childrenWithInherited.filter(isIncluded)
+            var rhsChildren = rhsMirror.childrenWithInherited.filter(isIncluded)
+            let difference: ChildDifference
+            if isUnordered {
+                lhsChildren = sortedByDump(lhsChildren, maxDepth: .max, tracker: tracker)
+                rhsChildren = sortedByDump(rhsChildren, maxDepth: .max, tracker: tracker)
+                difference = unorderedDifference(lhsChildren, &rhsChildren, matching: matching)
+            } else {
+                difference = orderedDifference(lhsChildren, rhsChildren, matching: matching)
+            }
 
             if isMirrorEqual(lhsChildren, rhsChildren),
                !(lhs is any _CustomDiffObject),
@@ -130,20 +138,20 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                         name: lhsName,
                         nameSuffix: nameSuffix,
                         indent: indent,
-                        isRoot: false,
+                        isRoot: isRoot,
                         maxDepth: 0,
                         tracker: &tracker
-                    ) + separator
+                    ) + separator.first
                 let rhsDump =
                     _customDump(
                         rhs,
                         name: rhsName,
                         nameSuffix: nameSuffix,
                         indent: indent,
-                        isRoot: false,
+                        isRoot: isRoot,
                         maxDepth: 0,
                         tracker: &tracker
-                    ) + separator
+                    ) + separator.second
                 if lhsDump == rhsDump {
                     print(
                         "// Not equal but no difference detected:"
@@ -177,6 +185,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                         maxDepth: .max,
                         tracker: &tracker
                     )
+                    .appending(separator.first)
                     .indenting(with: format.first + " "),
                     to: &out
                 )
@@ -190,15 +199,13 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                         maxDepth: .max,
                         tracker: &tracker
                     )
+                    .appending(separator.second)
                     .indenting(with: format.second + " "),
                     terminator: "",
                     to: &out
                 )
                 return
             }
-
-            lhsChildren.removeAll(where: { !isIncluded($0) })
-            rhsChildren.removeAll(where: { !isIncluded($0) })
 
             let name = rhsName.map { "\($0)\(nameSuffix) " } ?? ""
             print(
@@ -209,25 +216,33 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                 to: &out
             )
 
-            if isUnordered {
-                lhsChildren = sortedByDump(lhsChildren, maxDepth: .max, tracker: tracker)
-                rhsChildren = sortedByDump(rhsChildren, maxDepth: .max, tracker: tracker)
-            }
-
-            let difference = rhsChildren.difference(from: lhsChildren, by: areEquivalent)
-            let removalOffsets = Set(difference.removals.map(\.offset))
-            let insertionOffsets = Set(difference.insertions.map(\.offset))
-
             var lhsOffset = 0
             var rhsOffset = 0
             var unchangedBuffer: [Mirror.Child] = []
+
+            // Every line needs a separator when its own value continues after it.
+            func childSeparator(lhsOffset: Int? = nil, rhsOffset: Int? = nil) -> Separator {
+                func text(after offset: Int?, of children: [Mirror.Child]) -> String {
+                    guard let offset else {
+                        return ""
+                    }
+                    return offset < children.count - 1 || !unchangedBuffer.isEmpty ? elementSeparator : ""
+                }
+                return Separator(
+                    first: text(after: lhsOffset, of: lhsChildren),
+                    second: text(after: rhsOffset, of: rhsChildren)
+                )
+            }
 
             func flushUnchanged() {
                 guard collapseUnchanged else {
                     return
                 }
-                if !isUnordered, unchangedBuffer.count == 1 {
-                    let child = unchangedBuffer[0]
+                let buffer = unchangedBuffer
+                unchangedBuffer.removeAll()
+                let terminator = childSeparator(lhsOffset: lhsOffset - 1, rhsOffset: rhsOffset - 1).both + "\n"
+                if !isUnordered, buffer.count == 1 {
+                    let child = buffer[0]
                     print(
                         _customDump(
                             child.value,
@@ -238,32 +253,30 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                             tracker: &tracker
                         )
                         .indenting(with: format.both + " "),
-                        terminator: rhsOffset - 1 == rhsChildren.count - 1 ? "\n" : "\(elementSeparator)\n",
+                        terminator: terminator,
                         to: &out
                     )
-                } else if isUnordered && unchangedBuffer.count == 1
-                    || unchangedBuffer.count > 1 {
+                } else if !buffer.isEmpty {
                     print(
-                        "… (\(unchangedBuffer.count) unchanged)"
+                        "… (\(buffer.count) unchanged)"
                             .indenting(by: indent + elementIndent)
                             .indenting(with: format.both + " "),
-                        terminator: rhsOffset - 1 == rhsChildren.count - 1 ? "\n" : "\(elementSeparator)\n",
+                        terminator: terminator,
                         to: &out
                     )
                 }
-                unchangedBuffer.removeAll()
             }
 
             while lhsOffset < lhsChildren.count || rhsOffset < rhsChildren.count {
-                let isRemoval = removalOffsets.contains(lhsOffset)
-                let isInsertion = insertionOffsets.contains(rhsOffset)
+                let isRemoval = difference.removals.contains(lhsOffset)
+                let isInsertion = difference.insertions.contains(rhsOffset)
 
                 if collapseUnchanged,
                    !isRemoval,
                    !isInsertion,
                    isMirrorEqual(lhsChildren[lhsOffset], rhsChildren[rhsOffset]) {
                     var child = rhsChildren[rhsOffset]
-                    transform(&child, rhsOffset)
+                    transform(&child, rhsOffset, true)
                     unchangedBuffer.append(child)
                     lhsOffset += 1
                     rhsOffset += 1
@@ -275,21 +288,20 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                 }
 
                 switch (isRemoval, isInsertion) {
-                    case (true, true),
+                    // NB: An element can change at its place, but another key or label is another child.
+                    case (true, true) where matching == .elements,
                          (false, false):
                         var lhsChild = lhsChildren[lhsOffset]
                         var rhsChild = rhsChildren[rhsOffset]
-                        transform(&lhsChild, isRemoval ? lhsOffset : rhsOffset)
-                        transform(&rhsChild, rhsOffset)
+                        transform(&lhsChild, isRemoval ? lhsOffset : rhsOffset, !isRemoval)
+                        transform(&rhsChild, rhsOffset, !isInsertion)
                         print(
                             diffHelp(
                                 lhsChild.value,
                                 rhsChild.value,
                                 lhsName: lhsChild.label,
                                 rhsName: rhsChild.label,
-                                separator: lhsOffset == lhsChildren.count - 1 && rhsOffset == rhsChildren.count - 1
-                                    ? ""
-                                    : elementSeparator,
+                                separator: childSeparator(lhsOffset: lhsOffset, rhsOffset: rhsOffset),
                                 indent: indent + elementIndent,
                                 isRoot: false
                             ),
@@ -299,9 +311,9 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                         rhsOffset += 1
                         continue
 
-                    case (true, false):
+                    case (true, _):
                         var lhsChild = lhsChildren[lhsOffset]
-                        transform(&lhsChild, lhsOffset)
+                        transform(&lhsChild, lhsOffset, false)
                         print(
                             _customDump(
                                 lhsChild.value,
@@ -312,14 +324,14 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                                 tracker: &tracker
                             )
                             .indenting(with: format.first + " "),
-                            terminator: lhsOffset == lhsChildren.count - 1 ? "\n" : "\(elementSeparator)\n",
+                            terminator: childSeparator(lhsOffset: lhsOffset).first + "\n",
                             to: &out
                         )
                         lhsOffset += 1
 
                     case (false, true):
                         var rhsChild = rhsChildren[rhsOffset]
-                        transform(&rhsChild, rhsOffset)
+                        transform(&rhsChild, rhsOffset, false)
                         print(
                             _customDump(
                                 rhsChild.value,
@@ -330,9 +342,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                                 tracker: &tracker
                             )
                             .indenting(with: format.second + " "),
-                            terminator: rhsOffset == rhsChildren.count - 1 && unchangedBuffer.isEmpty
-                                ? "\n"
-                                : "\(elementSeparator)\n",
+                            terminator: childSeparator(rhsOffset: rhsOffset).second + "\n",
                             to: &out
                         )
                         rhsOffset += 1
@@ -345,7 +355,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                 suffix
                     .indenting(by: indent)
                     .indenting(with: format.both + " "),
-                terminator: separator,
+                terminator: separator.both,
                 to: &out
             )
         }
@@ -376,7 +386,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                     }
                     if tracker.visitedItems.contains(lhsItem) {
                         print(
-                            "\(lhsName.map { "\($0): " } ?? "")#\(id) \(subjectType)(↩︎)\(separator)"
+                            "\(lhsName.map { "\($0): " } ?? "")#\(id) \(subjectType)(↩︎)\(separator.both)"
                                 .indenting(by: indent)
                                 .indenting(with: format.both + " "),
                             terminator: "",
@@ -423,33 +433,39 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                 let lhsItem = ObjectIdentifier(lhs)
                 let rhsItem = ObjectIdentifier(rhs)
                 let subjectType = typeName(lhsMirror.subjectType)
-                if !tracker.visitedItems.contains(lhsItem), !tracker.visitedItems.contains(rhsItem) {
-                    if lhsItem == rhsItem {
+                if lhsItem == rhsItem {
+                    let id = tracker.id(for: lhsItem, typeName: subjectType, startingAt: 0)
+                    let prefix = id > 0 ? "#\(id) \(subjectType)" : subjectType
+                    if tracker.visitedItems.contains(lhsItem) {
+                        print(
+                            "\(rhsName.map { "\($0): " } ?? "")\(prefix)(↩︎)\(separator.both)"
+                                .indenting(by: indent)
+                                .indenting(with: format.both + " "),
+                            terminator: "",
+                            to: &out
+                        )
+                    } else {
+                        tracker.visit(lhsItem, of: lhs)
+                        tracker.occurrencePerType[subjectType, default: 0] += 1
                         diffChildren(
                             lhsMirror,
                             rhsMirror,
-                            prefix: "\(subjectType)(",
+                            prefix: "\(prefix)(",
                             suffix: ")",
                             elementIndent: 2,
                             elementSeparator: ",",
                             collapseUnchanged: false,
                             filter: macroPropertyFilter(for: lhs)
                         )
-                    } else {
-                        diffEverything()
                     }
+                } else if !tracker.visitedItems.contains(lhsItem), !tracker.visitedItems.contains(rhsItem) {
+                    diffEverything()
                 } else {
-                    var occurrence: UInt {
-                        tracker.occurrencePerType[subjectType, default: 0]
-                    }
                     if tracker.visitedItems.contains(lhsItem) {
-                        var lhsID: String {
-                            let id = tracker.idPerItem[lhsItem, default: occurrence]
-                            tracker.idPerItem[lhsItem] = id
-                            return id > 0 ? "#\(id) " : ""
-                        }
+                        let id = tracker.id(for: lhsItem, typeName: subjectType, startingAt: 0)
+                        let lhsID = id > 0 ? "#\(id) " : ""
                         print(
-                            "\(lhsName.map { "\($0): " } ?? "")\(lhsID)\(subjectType)(↩︎)"
+                            "\(lhsName.map { "\($0): " } ?? "")\(lhsID)\(subjectType)(↩︎)\(separator.first)"
                                 .indenting(by: indent)
                                 .indenting(with: format.first + " "),
                             to: &out
@@ -464,19 +480,16 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                                 maxDepth: .max,
                                 tracker: &tracker
                             )
+                            .appending(separator.first)
                             .indenting(with: format.first + " "),
-                            terminator: "",
                             to: &out
                         )
                     }
                     if tracker.visitedItems.contains(rhsItem) {
-                        var rhsID: String {
-                            let id = tracker.idPerItem[rhsItem, default: occurrence]
-                            tracker.idPerItem[rhsItem] = id
-                            return id > 0 ? "#\(id) " : ""
-                        }
+                        let id = tracker.id(for: rhsItem, typeName: subjectType, startingAt: 0)
+                        let rhsID = id > 0 ? "#\(id) " : ""
                         print(
-                            "\(rhsName.map { "\($0): " } ?? "")\(rhsID)\(subjectType)(↩︎)"
+                            "\(rhsName.map { "\($0): " } ?? "")\(rhsID)\(subjectType)(↩︎)\(separator.second)"
                                 .indenting(by: indent)
                                 .indenting(with: format.second + " "),
                             terminator: "",
@@ -492,6 +505,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                                 maxDepth: .max,
                                 tracker: &tracker
                             )
+                            .appending(separator.second)
                             .indenting(with: format.second + " "),
                             terminator: "",
                             to: &out
@@ -508,10 +522,8 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                     elementIndent: 2,
                     elementSeparator: ",",
                     collapseUnchanged: true,
-                    areEquivalent: {
-                        isIdentityEqual($0.value, $1.value) || isMirrorEqual($0.value, $1.value)
-                    },
-                    map: { $0.label = "[\($1)]" }
+                    matching: .elements,
+                    map: { child, offset, _ in child.label = "[\(offset)]" }
                 )
 
             case (_, .dictionary?, _, .dictionary?):
@@ -523,15 +535,9 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                     elementIndent: 2,
                     elementSeparator: ",",
                     collapseUnchanged: true,
-                    areEquivalent: {
-                        guard let lhs = dictionaryEntry($0),
-                              let rhs = dictionaryEntry($1) else {
-                            return isMirrorEqual($0.value, $1.value)
-                        }
-                        return lhs.key == rhs.key
-                    },
+                    matching: .keys,
                     isUnordered: lhsMirror.subjectType is any _UnorderedCollection.Type,
-                    map: { child, _ in
+                    map: { child, _, isUnchanged in
                         guard let pair = dictionaryEntry(child) else {
                             return
                         }
@@ -541,7 +547,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                                 name: nil,
                                 indent: 0,
                                 isRoot: false,
-                                maxDepth: 1,
+                                maxDepth: isUnchanged ? 1 : .max,
                                 tracker: &tracker
                             ),
                             pair.value
@@ -577,7 +583,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                     elementIndent: 2,
                     elementSeparator: ",",
                     collapseUnchanged: false,
-                    map: { child, _ in
+                    map: { child, _, _ in
                         if child.label?.first == "." {
                             child.label = nil
                         }
@@ -612,9 +618,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                     elementIndent: 2,
                     elementSeparator: ",",
                     collapseUnchanged: true,
-                    areEquivalent: {
-                        isIdentityEqual($0.value, $1.value) || isMirrorEqual($0.value, $1.value)
-                    },
+                    matching: .elements,
                     isUnordered: lhsMirror.subjectType is any _UnorderedCollection.Type
                 )
 
@@ -639,7 +643,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                     elementIndent: 2,
                     elementSeparator: ",",
                     collapseUnchanged: false,
-                    map: { child, _ in
+                    map: { child, _, _ in
                         if child.label?.first == "." {
                             child.label = nil
                         }
@@ -650,20 +654,9 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                 if let lhs = String(stringProtocol: lhs),
                    let rhs = String(stringProtocol: rhs),
                    lhs.contains(where: \.isNewline) || rhs.contains(where: \.isNewline) {
-                    let lhsMirror = Mirror(
-                        customDumpReflecting: lhs.isEmpty
-                            ? []
-                            : lhs
-                            .split(separator: "\n", omittingEmptySubsequences: false)
-                            .map(Line.init(rawValue:))
-                    )
-                    let rhsMirror = Mirror(
-                        customDumpReflecting: rhs.isEmpty
-                            ? []
-                            : rhs
-                            .split(separator: "\n", omittingEmptySubsequences: false)
-                            .map(Line.init(rawValue:))
-                    )
+                    let (lhsLines, rhsLines) = lines(lhs, rhs)
+                    let lhsMirror = Mirror(reflecting: lhsLines)
+                    let rhsMirror = Mirror(reflecting: rhsLines)
                     let hashes = String(
                         repeating: "#",
                         count: max(lhs.hashCount(isMultiline: true), rhs.hashCount(isMultiline: true))
@@ -676,9 +669,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
                         elementIndent: rhsName != nil ? 2 : 0,
                         elementSeparator: "",
                         collapseUnchanged: false,
-                        areEquivalent: {
-                            isIdentityEqual($0.value, $1.value) || isMirrorEqual($0.value, $1.value)
-                        }
+                        matching: .elements
                     )
                 } else {
                     diffEverything()
@@ -692,7 +683,7 @@ public func diff<T>(_ lhs: T, _ rhs: T, format: DiffFormat = .default) -> String
         return nil
     }
 
-    var diff = diffHelp(lhs, rhs, lhsName: nil, rhsName: nil, separator: "", indent: 0, isRoot: true)
+    var diff = diffHelp(lhs, rhs, lhsName: nil, rhsName: nil, separator: Separator(first: "", second: ""), indent: 0, isRoot: true)
     if diff.last == "\n" {
         diff.removeLast()
     }
@@ -754,15 +745,40 @@ public struct DiffFormat: Sendable {
     public static let proportional = Self(first: "\u{2212}", second: "+", both: "\u{2007}")
 }
 
-private struct Line: CustomDumpStringConvertible, Identifiable {
+private struct Line: CustomDumpStringConvertible, Hashable {
     var rawValue: Substring
-
-    var id: Substring {
-        self.rawValue
-    }
 
     var customDumpDescription: String {
         .init(self.rawValue)
+    }
+}
+
+/// The lines of two texts. A carriage return is shown as `\r`, unless both texts consistently use
+/// it in their line endings.
+private func lines(_ lhs: String, _ rhs: String) -> (lhs: [Line], rhs: [Line]) {
+    let hasWindowsLineEndings = [lhs, rhs].allSatisfy {
+        !$0.replacingOccurrences(of: "\r\n", with: "").unicodeScalars.contains { $0 == "\r" || $0 == "\n" }
+    }
+    func lines(_ text: String) -> [Line] {
+        guard !text.isEmpty else {
+            return []
+        }
+        return text
+            .replacingOccurrences(of: "\r", with: hasWindowsLineEndings ? "" : "\\r")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map(Line.init(rawValue:))
+    }
+    return (lines(lhs), lines(rhs))
+}
+
+/// What follows the last line of the first and of the second value.
+private struct Separator {
+    var first: String
+    var second: String
+
+    /// What follows a line that belongs to both values.
+    var both: String {
+        first.isEmpty ? second : first
     }
 }
 

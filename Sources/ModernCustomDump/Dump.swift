@@ -60,6 +60,13 @@ struct ObjectTracker {
         visitedItems.insert(item)
         visitedValues.append(value)
     }
+
+    /// The number that tells an object from the others of its type.
+    mutating func id(for item: ObjectIdentifier, typeName: String, startingAt firstID: UInt) -> UInt {
+        let id = idPerItem[item] ?? occurrencePerType[typeName, default: firstID]
+        idPerItem[item] = id
+        return id
+    }
 }
 
 /// Dumps the given value's contents using its mirror to the specified output stream.
@@ -276,15 +283,8 @@ struct ObjectTracker {
                 } else {
                     tracker.visit(item, of: value)
                     occurrence += 1
-                    var children = Array(mirror.children)
-
-                    var superclassMirror = mirror.superclassMirror
-                    while let mirror = superclassMirror {
-                        children.insert(contentsOf: mirror.children, at: 0)
-                        superclassMirror = mirror.superclassMirror
-                    }
                     dumpChildren(
-                        of: Mirror(value, children: children),
+                        of: Mirror(value, children: mirror.childrenWithInherited),
                         prefix: "\(typeName(mirror.subjectType))(",
                         suffix: ")",
                         shouldSort: false,
