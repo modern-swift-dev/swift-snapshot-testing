@@ -29,6 +29,9 @@ import SwiftSyntax
         /// The expectation is not a closure that can be replaced.
         case notRewritable
 
+        /// The expectation has comments that writing the snapshot would delete.
+        case comments
+
         /// The assertion ran more than once with different values.
         case conflictingValues
 
@@ -71,6 +74,9 @@ extension UnplacedInlineSnapshot.Reason: CustomStringConvertible {
 
             case .notRewritable:
                 "Its expectation is not a closure that can be replaced. Change it by hand."
+
+            case .comments:
+                "Its expectation has comments that would be lost. Change it by hand."
 
             case .conflictingValues:
                 "The assertion ran more than once with different values. Use a separate assertion for each value."
@@ -147,6 +153,11 @@ private struct SourceText {
             .map(indentation(ofLineAt:))
             .first { !$0.isEmpty }
             ?? "    "
+    }
+
+    /// The line ending of the first line.
+    var newline: String {
+        lineStarts.count > 1 && utf8[..<(lineStarts[1] - 1)].last == UInt8(ascii: "\r") ? "\r\n" : "\n"
     }
 
     /// The text between two UTF-8 offsets.
@@ -322,7 +333,8 @@ struct InlineSnapshotRewriter: @unchecked Sendable {
         self.text = SourceText(source)
 
         // NB: Older parser versions don't know raw identifiers, so parse a plain name of the same length.
-        let plainSource = source.replacing(/\b((?:func|struct|class|enum|actor|extension)[ \t]+`)([^`\n]+)`/) {
+        let rawName = /\b((?:func|struct|class|enum|actor|extension)[ \t]+`)([^`\n]+)`/
+        let plainSource = source.replacing(rawName.matchingSemantics(.unicodeScalar)) {
             "\($0.1)\(String(repeating: "x", count: $0.2.utf8.count))`"
         }
         // NB: Debug builds of the parser stop at 25 nested brackets by default.
@@ -397,6 +409,8 @@ struct InlineSnapshotRewriter: @unchecked Sendable {
                     var writable: [InlineSnapshot] = []
                     for recording in recordedCall.recordings where !recording.isUnchanged {
                         switch state(of: recording, from: recordedCall, in: call, sourceChangedSinceBuild: sourceChangedSinceBuild) {
+                            case .asRecorded where losesComments(self.edits(for: [recording], of: recordedCall, in: call), in: call):
+                                unplaced.append(UnplacedInlineSnapshot(recording: recording, reason: .comments))
                             case .asRecorded:
                                 writable.append(recording)
                             case .alreadyWritten:
@@ -408,6 +422,8 @@ struct InlineSnapshotRewriter: @unchecked Sendable {
                     let newEdits = self.edits(for: writable, of: recordedCall, in: call)
                     if newEdits.indices.contains(where: { newEdits[..<$0].contains(where: newEdits[$0].overlaps) }) {
                         unplaced += writable.unplaced(.notRewritable)
+                    } else if losesComments(newEdits, in: call) {
+                        unplaced += writable.unplaced(.comments)
                     } else if newEdits.contains(where: { edits.contains(where: $0.overlaps) }) {
                         // NB: The call is inside an expectation that is replaced.
                         unplaced += writable.unplaced(.assertionNotFound)
@@ -697,6 +713,21 @@ private extension InlineSnapshotRewriter {
             : state(of: recording, from: recordedCall, inUnchanged: call)
     }
 
+    /// Whether edits delete or replace a comment of a call.
+    func losesComments(_ edits: [Edit], in call: FunctionCallExprSyntax) -> Bool {
+        func isLost(_ trivia: Trivia, at start: Int) -> Bool {
+            var start = start
+            return trivia.contains { piece in
+                let range = start ..< start + piece.sourceLength.utf8Length
+                start = range.upperBound
+                return piece.isComment && edits.contains { $0.range.overlaps(range) }
+            }
+        }
+        return call.tokens(viewMode: .sourceAccurate).contains {
+            isLost($0.leadingTrivia, at: $0.position.utf8Offset) || isLost($0.trailingTrivia, at: end(of: $0))
+        }
+    }
+
     /// A call that is as the test ran it. Its text can be another one than the recorded expectation, because
     /// a helper can change it.
     private func state(
@@ -759,8 +790,7 @@ private extension InlineSnapshotRewriter {
 
     /// The value of a closure that only contains `nil` or a string literal without interpolation.
     private func value(of closure: ClosureExprSyntax) -> ExpectationValue {
-        if closure.signature == nil, closure.statements.count == 1,
-           closure.statements.first?.item.is(NilLiteralExprSyntax.self) == true {
+        if expression(in: closure)?.is(NilLiteralExprSyntax.self) == true {
             return .known(nil)
         }
         return literal(in: closure)
@@ -773,10 +803,15 @@ private extension InlineSnapshotRewriter {
     }
 
     func literal(in closure: ClosureExprSyntax) -> StringLiteralExprSyntax? {
-        guard closure.signature == nil, closure.statements.count == 1 else {
+        expression(in: closure)?.as(StringLiteralExprSyntax.self)
+    }
+
+    /// The expression of a closure that has nothing else, with or without `return`.
+    private func expression(in closure: ClosureExprSyntax) -> ExprSyntax? {
+        guard closure.signature == nil, closure.statements.count == 1, let item = closure.statements.first?.item else {
             return nil
         }
-        return closure.statements.first?.item.as(StringLiteralExprSyntax.self)
+        return item.as(ReturnStmtSyntax.self)?.expression ?? item.as(ExprSyntax.self)
     }
 
     /// Finds an expectation by its label, then by its position, which only counts closure literals.
@@ -837,14 +872,16 @@ private extension InlineSnapshotRewriter {
         var newClosures: [NewClosure] = []
         var removed: [Syntax] = []
         for recording in recordings {
-            let closure = recording.actual.map { self.closure(returning: $0, in: call) }
-            switch (expectation(for: recording.syntaxDescriptor, in: call), closure) {
-                case let (expectation?, closure?):
-                    edits += replace(expectation, with: closure, descriptor: recording.syntaxDescriptor)
+            switch (expectation(for: recording.syntaxDescriptor, in: call), recording.actual) {
+                case let (expectation?, actual?):
+                    edits += replace(expectation, with: actual, descriptor: recording.syntaxDescriptor, in: call)
                 case let (expectation?, nil):
                     removed.append(expectation.node)
-                case let (nil, closure?):
-                    newClosures.append(NewClosure(descriptor: recording.syntaxDescriptor, source: closure))
+                case let (nil, actual?):
+                    newClosures.append(NewClosure(
+                        descriptor: recording.syntaxDescriptor,
+                        source: closure(returning: actual, in: call)
+                    ))
                 case (nil, nil):
                     break
             }
@@ -887,8 +924,9 @@ private extension InlineSnapshotRewriter {
                 newArguments.append(closure)
             } else {
                 hasTrailingClosure = true
-                let start = end(of: call.arguments.isEmpty ? Syntax(call.calledExpression) : Syntax(call))
-                edits.append(Edit(range: start ..< end(of: call), replacement: " \(closure.source)"))
+                let parentheses = end(of: call.calledExpression) ..< end(of: call)
+                let range = text[parentheses] == "()" ? parentheses : end(of: call) ..< end(of: call)
+                edits.append(Edit(range: range, replacement: " \(closure.source)"))
             }
         }
         return newArguments.isEmpty ? edits : edits + add(newArguments, to: call, of: recordedCall, removing: removed)
@@ -914,17 +952,39 @@ private extension InlineSnapshotRewriter {
 
     private func replace(
         _ expectation: Expectation,
-        with closure: String,
-        descriptor: InlineSnapshotSyntaxDescriptor
+        with actual: String,
+        descriptor: InlineSnapshotSyntaxDescriptor,
+        in call: FunctionCallExprSyntax
     ) -> [Edit] {
         var edits: [Edit] = []
         if let label = expectation.label, descriptor.deprecatedTrailingClosureLabels.contains(name(label)) {
             edits.append(Edit(range: range(of: label), replacement: descriptor.trailingClosureLabel))
         }
         if let oldClosure = expectation.closure {
-            edits.append(Edit(range: range(of: oldClosure), replacement: closure))
+            edits.append(replace(oldClosure, with: actual, in: call))
         }
         return edits
+    }
+
+    /// Replaces only the literal, unless the closure is on one line without anything else.
+    private func replace(
+        _ closure: ClosureExprSyntax,
+        with actual: String,
+        in call: FunctionCallExprSyntax
+    ) -> Edit {
+        if let literal = literal(in: closure) {
+            if text.position(of: literal).line > text.position(of: closure).line {
+                let indentation = text.indentation(at: start(of: literal))
+                return Edit(range: range(of: literal), replacement: self.literal(actual, indentation: indentation))
+            }
+            // NB: Keep comments and 'return'.
+            let surroundings = text[start(of: closure) ..< start(of: literal)] + text[end(of: literal) ..< end(of: closure)]
+            if surroundings.contains(where: { !$0.isWhitespace && $0 != "{" && $0 != "}" }) {
+                let replacement = self.literal(actual, indentation: literalIndentation(in: call))
+                return Edit(range: range(of: literal), replacement: replacement)
+            }
+        }
+        return Edit(range: range(of: closure), replacement: self.closure(returning: actual, in: call))
     }
 
     private func removeArguments(_ removed: [Syntax], from call: FunctionCallExprSyntax) -> [Edit] {
@@ -1035,19 +1095,24 @@ private extension InlineSnapshotRewriter {
 
     /// The source of a closure that returns a string, for the line that a call's arguments start in.
     private func closure(returning value: String, in call: FunctionCallExprSyntax) -> String {
-        let indentation = text.indentation(at: call.calledExpression.endPosition.utf8Offset)
-        let literalIndentation = indentation + text.indentUnit
-        return """
-        {
-        \(literalIndentation)\(literal(value, indentation: literalIndentation))
-        \(indentation)}
-        """
+        let literalIndentation = literalIndentation(in: call)
+        return "{" + text.newline
+            + literalIndentation + literal(value, indentation: literalIndentation) + text.newline
+            + indentation(of: call) + "}"
+    }
+
+    private func indentation(of call: FunctionCallExprSyntax) -> String {
+        text.indentation(at: call.calledExpression.endPosition.utf8Offset)
+    }
+
+    private func literalIndentation(in call: FunctionCallExprSyntax) -> String {
+        indentation(of: call) + text.indentUnit
     }
 
     /// A multiline string literal with a value. The first line is not indented.
     private func literal(_ value: String, indentation: String) -> String {
         let delimiter = String(repeating: "#", count: delimiterLength(for: value))
-        var literal = "\(delimiter)\"\"\"\n"
+        var literal = "\(delimiter)\"\"\"\(text.newline)"
         var isLineStart = true
         for scalar in value.unicodeScalars {
             if isLineStart, scalar != "\n" {
@@ -1057,8 +1122,9 @@ private extension InlineSnapshotRewriter {
             switch scalar {
                 case "\r":
                     literal += "\\\(delimiter)r"
-                case "\n",
-                     "\t":
+                case "\n":
+                    literal += text.newline
+                case "\t":
                     literal.unicodeScalars.append(scalar)
                 case "\0" ..< " ",
                      "\u{7F}":
@@ -1068,7 +1134,7 @@ private extension InlineSnapshotRewriter {
                     literal.unicodeScalars.append(scalar)
             }
         }
-        return literal + "\n\(indentation)\"\"\"\(delimiter)"
+        return literal + "\(text.newline)\(indentation)\"\"\"\(delimiter)"
     }
 
     /// The number of `#` that keeps all backslashes and quotes of a value from ending or escaping
@@ -1126,5 +1192,17 @@ extension String? {
     /// Compares the exact text. `==` ignores how characters are composed.
     func hasSameText(as other: String?) -> Bool {
         map { Array($0.utf8) } == other.map { Array($0.utf8) }
+    }
+}
+
+private extension TriviaPiece {
+    var isComment: Bool {
+        switch self {
+            case .lineComment,
+                 .blockComment,
+                 .docLineComment,
+                 .docBlockComment: true
+            default: false
+        }
     }
 }

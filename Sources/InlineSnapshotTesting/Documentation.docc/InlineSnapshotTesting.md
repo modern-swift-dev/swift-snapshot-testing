@@ -52,6 +52,35 @@ assertInlineSnapshot(of: value, as: .json) {  // ❌
 Re-run "testMySnapshot" to test against the newly-recorded snapshot.
 ```
 
+### When snapshots are written
+
+Recorded snapshots are kept in memory, and are written into the test files once, when the test process
+exits. If the process crashes or is stopped before that, everything it recorded is lost, also the
+snapshots of tests that already reported "Automatically recorded a new snapshot". Fix the crash and run
+the tests again to record them.
+
+A `nil` value has no snapshot. An assertion without a closure passes for it, and nothing is written.
+
+A snapshot is only written into the assertion that recorded it. All other snapshots are still written if
+that isn't possible, and the test process prints an error with the file, line and test before it exits.
+This happens when:
+
+- The file changed since the test was built, and the assertion can't be found with certainty. Other test
+  processes also change it: `swift test --parallel` runs each XCTest in its own process, and
+  `--skip-build` keeps the old build. Run the tests again without these options to record the rest.
+- The expectation is not a closure, or it has comments that would be lost.
+- The call of a custom helper has a closure that may not be the snapshot. A closure is the snapshot if it
+  has the label of the helper's ``InlineSnapshotSyntaxDescriptor``, or if it is where the descriptor's
+  offset says. Write the snapshot with its label if the call leaves out an earlier closure.
+- The file can't be read or written.
+
+```
+MySnapshotTests.swift:12:25: error: The inline snapshot recorded by "testMySnapshot()" was not written. …
+```
+
+An assertion that runs several times, for example in a loop or in a parameterized test, records one
+snapshot if the value is always the same. If the values differ, the test fails and nothing is written.
+
 > Warning: When a snapshot is written into a test file, the undo history of the test file in Xcode
 > will be lost. Be careful to avoid losing work, and commit often to version control.
 >

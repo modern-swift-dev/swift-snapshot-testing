@@ -1,6 +1,22 @@
 import Foundation
 
-/// Writes the recordings of all files, and prints an error for each one that is not written.
+/// The snapshots that a test process recorded in one source file.
+@_spi(Internals) public struct InlineSnapshotRecordings: Sendable {
+    public var path: String
+
+    /// When the test was built, or `nil` if that is unknown.
+    public var buildDate: Date?
+
+    public var recordings: [InlineSnapshot]
+
+    public init(path: String, buildDate: Date?, recordings: [InlineSnapshot]) {
+        self.path = path
+        self.buildDate = buildDate
+        self.recordings = recordings
+    }
+}
+
+/// Writes everything this process recorded, and prints an error for each snapshot that is not written.
 ///
 /// The tests have ended when this runs, so it can't record an issue for them.
 func writeInlineSnapshots() {
@@ -8,26 +24,39 @@ func writeInlineSnapshots() {
         defer { state.removeAll() }
         return state
     }
-    for (file, log) in files where log.recordings.contains(where: { !$0.isUnchanged }) {
-        let path = "\(file.path)"
-        let errors = writeInlineSnapshots(log.recordings, toFile: path, builtAt: buildDate(of: file)).map { unplaced in
-            """
-            \(path):\(unplaced.recording.line):\(unplaced.recording.column): error: \
-            The inline snapshot recorded by "\(unplaced.recording.function)" was not written. \(unplaced.reason)
+    let errors = writeInlineSnapshots(files.map { file, log in
+        InlineSnapshotRecordings(path: "\(file.path)", buildDate: buildDate(of: file), recordings: log.recordings)
+    })
+    for error in errors {
+        FileHandle.standardError.write(Data("\(error)\n".utf8))
+    }
+}
 
+/// Writes recordings into their source files.
+///
+/// - Returns: An error for each snapshot that was not written, in the format of compiler errors.
+@_spi(Internals) public func writeInlineSnapshots(_ files: [InlineSnapshotRecordings]) -> [String] {
+    var errors: [String] = []
+    for file in files where file.recordings.contains(where: { !$0.isUnchanged }) {
+        for unplaced in writeInlineSnapshots(file.recordings, toFile: file.path, builtAt: file.buildDate) {
+            let recording = unplaced.recording
+            let error = """
+            \(file.path):\(recording.line):\(recording.column): error: The inline snapshot recorded by \
+            "\(recording.function)" was not written. \(unplaced.reason)
             """
-        }
-        // NB: An assertion that ran with several values is reported once.
-        for (index, error) in errors.enumerated() where !errors[..<index].contains(error) {
-            FileHandle.standardError.write(Data(error.utf8))
+            // NB: An assertion that ran with several values is reported once.
+            if !errors.contains(error) {
+                errors.append(error)
+            }
         }
     }
+    return errors
 }
 
 /// Writes recordings into a source file.
 ///
 /// The file is locked while it is read and written, so that test processes that record into the same
-/// file take turns.
+/// file take turns. A symbolic link is followed, and the file keeps its permissions.
 ///
 /// - Parameters:
 ///   - recordings: The snapshots recorded in the file.
@@ -46,9 +75,15 @@ func writeInlineSnapshots() {
         // NB: Closing the file unlocks it. If the file system can't lock, write without a lock.
         while flock(file.fileDescriptor, LOCK_EX) != 0, errno == EINTR {}
 
-        let changeDate = try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        // NB: The root user can open a read-only file for writing.
+        if let permissions = attributes[.posixPermissions] as? Int, permissions & 0o222 == 0 {
+            throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: url.path])
+        }
+        let changeDate = attributes[.modificationDate] as? Date
         let data = try file.readToEnd() ?? Data()
-        guard let source = String(bytes: data, encoding: .utf8) else {
+        let byteOrderMark = data.prefix(data.starts(with: [0xEF, 0xBB, 0xBF]) ? 3 : 0)
+        guard let source = String(bytes: data.dropFirst(byteOrderMark.count), encoding: .utf8) else {
             throw CocoaError(.fileReadInapplicableStringEncoding)
         }
         let rewrite = rewriteInlineSnapshots(
@@ -56,15 +91,28 @@ func writeInlineSnapshots() {
             recordings: recordings,
             sourceChangedSinceBuild: buildDate.map { changeDate ?? .distantFuture > $0 } ?? true
         )
-        if !rewrite.source.utf8.elementsEqual(source.utf8) {
-            // NB: Keep the file instead of replacing it, because other processes wait for its lock.
-            try file.seek(toOffset: 0)
-            try file.write(contentsOf: Data(rewrite.source.utf8))
-            try file.truncate(atOffset: file.offset())
+        let newData = byteOrderMark + Data(rewrite.source.utf8)
+        if newData != data {
+            do {
+                try file.replaceContents(with: newData)
+            } catch {
+                // NB: For example, the disk is full.
+                try? file.replaceContents(with: data)
+                throw error
+            }
         }
         return rewrite.unplaced
     } catch {
         return recordings.unplaced(.fileError(error.localizedDescription))
+    }
+}
+
+private extension FileHandle {
+    /// Writes into the same file instead of a new one, because other processes wait for its lock.
+    func replaceContents(with data: Data) throws {
+        try seek(toOffset: 0)
+        try write(contentsOf: data)
+        try truncate(atOffset: UInt64(data.count))
     }
 }
 

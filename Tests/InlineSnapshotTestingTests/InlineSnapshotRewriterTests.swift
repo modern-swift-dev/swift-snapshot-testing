@@ -226,7 +226,8 @@
         in source: String
     ) -> InlineSnapshot {
         let before = source.components(separatedBy: callee).prefix(occurrence).joined(separator: callee) + callee
-        let lines = before.components(separatedBy: "\n")
+        // NB: Split the bytes, because a string treats a carriage return and line feed as one character.
+        let lines = before.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
         return InlineSnapshot(
             expected: expected,
             actual: actual,
@@ -236,7 +237,7 @@
             ),
             function: function,
             line: UInt(lines.count),
-            column: UInt((lines.last ?? "").utf8.count + 1)
+            column: UInt((lines.last?.count ?? 0) + 1)
         )
     }
 #endif

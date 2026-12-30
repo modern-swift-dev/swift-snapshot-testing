@@ -82,11 +82,23 @@ public struct InlineSnapshotAssertionOptions: Sendable {
     line: UInt = #line,
     column: UInt = #column
 ) {
+    /// Records an issue that starts with the custom message.
+    func recordFailure(_ failure: String) {
+        let message = message()
+        recordIssue(
+            message.isEmpty ? failure : "\(message)\n\n\(failure)",
+            fileID: fileID,
+            filePath: filePath,
+            line: line,
+            column: column
+        )
+    }
+
     let record: SnapshotTestingConfiguration.Record
     do {
         record = try resolvedRecord(options.record)
     } catch {
-        recordIssue("\(error)", fileID: fileID, filePath: filePath, line: line, column: column)
+        recordFailure("\(error)")
         return
     }
     withSnapshotTesting(record: record) {
@@ -146,7 +158,7 @@ public struct InlineSnapshotAssertionOptions: Sendable {
             guard record != .all,
                   (record != .missing && record != .failed) || expected != nil else {
                 if let conflict = recordSnapshot(actual) {
-                    recordIssue(conflictFailure(conflict), fileID: fileID, filePath: filePath, line: line, column: column)
+                    recordFailure(conflictFailure(conflict))
                     return
                 }
 
@@ -161,30 +173,18 @@ public struct InlineSnapshotAssertionOptions: Sendable {
                 if let difference = difference(from: expected, to: actual) {
                     failure += " Difference: …\n\n\(difference.indenting(by: 2))"
                 }
-                recordIssue(
+                recordFailure(
                     """
                     \(failure)
 
                     Re-run "\(function)" to assert against the newly-recorded snapshot.
-                    """,
-                    fileID: fileID,
-                    filePath: filePath,
-                    line: line,
-                    column: column
+                    """
                 )
                 return
             }
 
             guard let expected else {
-                recordIssue(
-                    """
-                    No expected value to assert against.
-                    """,
-                    fileID: fileID,
-                    filePath: filePath,
-                    line: line,
-                    column: column
-                )
+                recordFailure("No expected value to assert against.")
                 return
             }
             guard let difference = difference(from: expected, to: actual) else {
@@ -214,28 +214,10 @@ public struct InlineSnapshotAssertionOptions: Sendable {
                 line: line,
                 column: column
             )
-        } catch is SnapshotTimeoutError {
-            recordIssue(
-                """
-                Exceeded timeout of \(options.timeout) seconds waiting for snapshot.
-
-                This can happen when an asynchronously loaded value (like a network response) has not \
-                loaded. If a timeout is unavoidable, consider increasing
-                "InlineSnapshotAssertionOptions.timeout".
-                """,
-                fileID: fileID,
-                filePath: filePath,
-                line: line,
-                column: column
-            )
+        } catch let error as SnapshotTimeoutError {
+            recordFailure(error.localizedDescription)
         } catch {
-            recordIssue(
-                "Threw error: \(error)",
-                fileID: fileID,
-                filePath: filePath,
-                line: line,
-                column: column
-            )
+            recordFailure("Threw error: \(error)")
         }
     }
 }
@@ -341,7 +323,9 @@ public struct InlineSnapshotAssertionOptions: Sendable {
 ///
 /// Provide this structure when defining custom snapshot functions that call
 /// ``assertInlineSnapshot(of:as:message:options:matches:fileID:file:function:line:column:)``
-/// under the hood.
+/// under the hood. Such a function must also pass on its caller's `fileID`, `file`, `line` and `column`,
+/// because the snapshot is written into the call at that place. Pass on `function` too. It is needed to
+/// find the call again when the file has changed since the test was built.
 public struct InlineSnapshotSyntaxDescriptor: Hashable, Sendable {
     /// The default label describing an inline snapshot.
     public static let defaultTrailingClosureLabel = "matches"
