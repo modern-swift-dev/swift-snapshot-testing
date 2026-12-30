@@ -23,8 +23,11 @@ import SwiftSyntax
         /// More than one assertion can be the one that was recorded.
         case ambiguous
 
-        /// The test ran without an expectation, but the call has a closure where it belongs.
+        /// The call has a closure that can be the expectation, but that can also be another parameter.
         case anotherClosure
+
+        /// The expectation is not a closure that can be replaced.
+        case notRewritable
 
         /// The assertion ran more than once with different values.
         case conflictingValues
@@ -62,9 +65,12 @@ extension UnplacedInlineSnapshot.Reason: CustomStringConvertible {
 
             case .anotherClosure:
                 """
-                The call has another closure where the snapshot belongs. If the helper takes a closure before the \
-                snapshot, set the 'trailingClosureOffset' of its syntax descriptor.
+                The call has a closure that may not be the snapshot. Write the snapshot in a closure with its label. If \
+                the helper takes another closure before it, also set the 'trailingClosureOffset' of its syntax descriptor.
                 """
+
+            case .notRewritable:
+                "Its expectation is not a closure that can be replaced. Change it by hand."
 
             case .conflictingValues:
                 "The assertion ran more than once with different values. Use a separate assertion for each value."
@@ -77,10 +83,10 @@ extension UnplacedInlineSnapshot.Reason: CustomStringConvertible {
 
 /// Writes recordings into source text, without file access.
 ///
-/// A recording is only written to the call that made it, and only if the call still has the expectation
-/// the test ran with. If the source changed after the test was built, the recorded line is not used.
-/// Instead, the function's assertions are matched in order, and a recording that fits more than one of
-/// them, or only calls that may not be assertions, is not written.
+/// A recording is only written to the call that made it, which is at the recorded position. If the source
+/// changed after the test was built, the recorded line is not used. Instead, the function's assertions are
+/// matched in order, and must still have the expectation the test ran with. A recording that fits more than
+/// one of them, or only calls that may not be assertions, is not written.
 ///
 /// - Parameters:
 ///   - source: The text of the source file.
@@ -100,7 +106,7 @@ extension UnplacedInlineSnapshot.Reason: CustomStringConvertible {
 // MARK: - Private
 
 /// Runs work on a thread with enough stack for parsing deeply nested code, also in debug builds.
-private func withLargeStack<Value: Sendable>(_ work: @escaping @Sendable () -> Value) -> Value {
+func withLargeStack<Value: Sendable>(_ work: @escaping @Sendable () -> Value) -> Value {
     let result = LockIsolated<Value?>(nil)
     let finished = DispatchSemaphore(value: 0)
     let thread = Thread {
@@ -204,6 +210,20 @@ private struct RecordedCall {
     var enclosingTypes: [[String]] {
         recordings.first?.enclosingTypes ?? []
     }
+
+    func descriptors(after descriptor: InlineSnapshotSyntaxDescriptor) -> [InlineSnapshotSyntaxDescriptor] {
+        recordings.map(\.syntaxDescriptor).filter { $0.trailingClosureOffset > descriptor.trailingClosureOffset }
+    }
+}
+
+/// An expectation that a call doesn't have yet.
+private struct NewClosure {
+    let descriptor: InlineSnapshotSyntaxDescriptor
+    let source: String
+
+    var labeledSource: String {
+        "\(descriptor.trailingClosureLabel): \(source)"
+    }
 }
 
 /// Where a call keeps the expectation of a snapshot.
@@ -222,13 +242,55 @@ private enum Expectation {
                 element.closure
         }
     }
+
+    var label: TokenSyntax? {
+        switch self {
+            case let .argument(argument):
+                argument.label
+            case .trailingClosure:
+                nil
+            case let .additionalTrailingClosure(element):
+                element.label
+        }
+    }
+
+    var node: Syntax {
+        switch self {
+            case let .argument(argument):
+                Syntax(argument)
+            case let .trailingClosure(closure):
+                Syntax(closure)
+            case let .additionalTrailingClosure(element):
+                Syntax(element)
+        }
+    }
 }
 
-private enum ExpectationState {
+private enum ExpectationValue {
+    case known(String?)
+
+    /// The value is only known when the test runs.
+    case unknown
+
+    var isNil: Bool {
+        if case .known(nil) = self {
+            return true
+        }
+        return false
+    }
+
+    func isText(_ text: String?) -> Bool {
+        if case let .known(value?) = self, text != nil {
+            return Optional(value).hasSameText(as: text)
+        }
+        return false
+    }
+}
+
+private enum ExpectationState: Equatable {
     case asRecorded
     case alreadyWritten
-    case changed
-    case anotherClosure
+    case unplaced(UnplacedInlineSnapshot.Reason)
 }
 
 private struct Edit {
@@ -247,7 +309,8 @@ private struct Declaration: Hashable {
     let types: [String]
 }
 
-private struct InlineSnapshotRewriter {
+// NB: Syntax trees never change, but older versions of swift-syntax don't declare them as sendable.
+struct InlineSnapshotRewriter: @unchecked Sendable {
     private let text: SourceText
     private var sites: [CallSite] = []
     private var functions: Set<Declaration> = []
@@ -303,6 +366,15 @@ private struct InlineSnapshotRewriter {
         parameter.defaultValue?.value.lastToken(viewMode: .sourceAccurate)?.text == "column"
     }
 
+    /// The line of the expectation in the call that the compiler reports at a position.
+    func expectationLine(for descriptor: InlineSnapshotSyntaxDescriptor, line: UInt, column: UInt) -> Int? {
+        let position = SourcePosition(line: Int(clamping: line), column: Int(clamping: column))
+        guard let calls = sites.first(where: { $0.positions.contains(position) })?.calls, calls.count == 1 else {
+            return nil
+        }
+        return expectation(for: descriptor, in: calls[0]).map { text.position(of: $0.node).line }
+    }
+
     private func positions(of call: FunctionCallExprSyntax) -> [SourcePosition] {
         if let leftParen = call.leftParen {
             return [text.position(of: leftParen)]
@@ -324,19 +396,19 @@ private struct InlineSnapshotRewriter {
                 case let .success(call):
                     var writable: [InlineSnapshot] = []
                     for recording in recordedCall.recordings where !recording.isUnchanged {
-                        switch state(of: recording, in: call, sourceChangedSinceBuild: sourceChangedSinceBuild) {
+                        switch state(of: recording, from: recordedCall, in: call, sourceChangedSinceBuild: sourceChangedSinceBuild) {
                             case .asRecorded:
                                 writable.append(recording)
                             case .alreadyWritten:
                                 continue
-                            case .changed:
-                                unplaced.append(UnplacedInlineSnapshot(recording: recording, reason: .expectationChanged))
-                            case .anotherClosure:
-                                unplaced.append(UnplacedInlineSnapshot(recording: recording, reason: .anotherClosure))
+                            case let .unplaced(reason):
+                                unplaced.append(UnplacedInlineSnapshot(recording: recording, reason: reason))
                         }
                     }
-                    let newEdits = self.edits(for: writable, in: call)
-                    if edits.contains(where: { edit in newEdits.contains { $0.overlaps(edit) } }) {
+                    let newEdits = self.edits(for: writable, of: recordedCall, in: call)
+                    if newEdits.indices.contains(where: { newEdits[..<$0].contains(where: newEdits[$0].overlaps) }) {
+                        unplaced += writable.unplaced(.notRewritable)
+                    } else if newEdits.contains(where: { edits.contains(where: $0.overlaps) }) {
                         // NB: The call is inside an expectation that is replaced.
                         unplaced += writable.unplaced(.assertionNotFound)
                     } else {
@@ -349,11 +421,13 @@ private struct InlineSnapshotRewriter {
         return InlineSnapshotRewrite(source: applying(edits), unplaced: unplaced)
     }
 
+    /// Changes the text. The edits must not overlap.
     private func applying(_ edits: [Edit]) -> String {
         var output = ""
         var end = 0
         let ordered = edits.enumerated().sorted {
-            ($0.element.range.lowerBound, $0.offset) < ($1.element.range.lowerBound, $1.offset)
+            ($0.element.range.lowerBound, $0.element.range.upperBound, $0.offset)
+                < ($1.element.range.lowerBound, $1.element.range.upperBound, $1.offset)
         }
         for (_, edit) in ordered {
             output += text[end ..< edit.range.lowerBound]
@@ -513,7 +587,8 @@ private extension InlineSnapshotRewriter {
     ) -> Result<FunctionCallExprSyntax, UnplacedError> {
         let matches = calls.filter { call in
             recordedCall.recordings.allSatisfy {
-                state(of: $0, in: call, sourceChangedSinceBuild: sourceChangedSinceBuild) != .changed
+                state(of: $0, from: recordedCall, in: call, sourceChangedSinceBuild: sourceChangedSinceBuild)
+                    != .unplaced(.expectationChanged)
             }
         }
         return switch matches.count {
@@ -534,11 +609,8 @@ private extension InlineSnapshotRewriter {
         if let callee = call.calledExpression.lastToken(viewMode: .sourceAccurate), assertionNames.contains(name(callee)) {
             return true
         }
-        return recordedCall.recordings.contains { recording in
-            guard let value = expectation(for: recording.syntaxDescriptor, in: call)?.closure.flatMap(literalValue) else {
-                return false
-            }
-            return Optional(value).hasSameText(as: recording.expected) || Optional(value).hasSameText(as: recording.actual)
+        return expectations(of: call).compactMap(\.closure).map(value).contains { value in
+            recordedCall.recordings.contains { value.isText($0.expected) || value.isText($0.actual) }
         }
     }
 
@@ -616,36 +688,88 @@ private extension InlineSnapshotRewriter {
 private extension InlineSnapshotRewriter {
     func state(
         of recording: InlineSnapshot,
+        from recordedCall: RecordedCall,
         in call: FunctionCallExprSyntax,
         sourceChangedSinceBuild: Bool
     ) -> ExpectationState {
-        let expectation = expectation(for: recording.syntaxDescriptor, in: call)
-        if !sourceChangedSinceBuild, recording.expected == nil, expectation != nil {
-            return .anotherClosure
-        }
-        let value: String?
-        if let expectation {
-            guard let text = expectation.closure.flatMap(literalValue(of:)) else {
-                // NB: The value is only known when the test runs.
-                return sourceChangedSinceBuild ? .changed : .asRecorded
+        sourceChangedSinceBuild
+            ? state(of: recording, from: recordedCall, inChanged: call)
+            : state(of: recording, from: recordedCall, inUnchanged: call)
+    }
+
+    /// A call that is as the test ran it. Its text can be another one than the recorded expectation, because
+    /// a helper can change it.
+    private func state(
+        of recording: InlineSnapshot,
+        from recordedCall: RecordedCall,
+        inUnchanged call: FunctionCallExprSyntax
+    ) -> ExpectationState {
+        guard let expectation = expectation(for: recording.syntaxDescriptor, in: call) else {
+            let others = otherClosures(than: recordedCall, in: call)
+            return if recording.expected == nil {
+                others.contains { value(of: $0).isNil } ? .unplaced(.anotherClosure) : .asRecorded
+            } else {
+                .unplaced(others.isEmpty ? .notRewritable : .anotherClosure)
             }
-            value = text
-        } else {
-            value = nil
+        }
+        guard let closure = expectation.closure else {
+            return .unplaced(.notRewritable)
+        }
+        let value = value(of: closure)
+        guard recording.expected != nil else {
+            return value.isNil ? .asRecorded : .unplaced(.anotherClosure)
+        }
+        // NB: With several closures without a label, the default offset can be wrong.
+        let isCertain = value.isText(recording.expected) || expectation.label != nil
+            || recording.syntaxDescriptor.trailingClosureOffset > 0
+            || expectations(of: call).count { $0.closure != nil && $0.label == nil } == 1
+        return isCertain ? .asRecorded : .unplaced(.anotherClosure)
+    }
+
+    /// A call that can have changed since the test ran it.
+    private func state(
+        of recording: InlineSnapshot,
+        from recordedCall: RecordedCall,
+        inChanged call: FunctionCallExprSyntax
+    ) -> ExpectationState {
+        guard let expectation = expectation(for: recording.syntaxDescriptor, in: call) else {
+            let others = otherClosures(than: recordedCall, in: call)
+            if recording.expected == nil {
+                // NB: This can be the expectation that was written since the build, without a label.
+                let isUncertain = others.map(value).contains { $0.isNil || $0.isText(recording.actual) }
+                return isUncertain ? .unplaced(.anotherClosure) : .asRecorded
+            }
+            if recording.actual == nil {
+                return others.isEmpty ? .alreadyWritten : .unplaced(.anotherClosure)
+            }
+            let isUncertain = others.map(value).contains { $0.isText(recording.expected) }
+            return .unplaced(isUncertain ? .anotherClosure : .expectationChanged)
+        }
+        guard let closure = expectation.closure else {
+            return .unplaced(.notRewritable)
+        }
+        guard case let .known(value) = value(of: closure) else {
+            return .unplaced(.expectationChanged)
         }
         if value.hasSameText(as: recording.expected) {
             return .asRecorded
         }
-        return value.hasSameText(as: recording.actual) ? .alreadyWritten : .changed
+        return value.hasSameText(as: recording.actual) ? .alreadyWritten : .unplaced(.expectationChanged)
     }
 
-    /// The value of a closure that only contains a string literal without interpolation.
-    func literalValue(of closure: ClosureExprSyntax) -> String? {
-        literal(in: closure).flatMap {
-            // NB: The compiler reads any line ending as a line feed, but older parser versions don't.
-            var parser = Parser(text[range(of: $0)].replacingOccurrences(of: "\r\n", with: "\n"))
-            return ExprSyntax.parse(from: &parser).as(StringLiteralExprSyntax.self)?.representedLiteralValue
+    /// The value of a closure that only contains `nil` or a string literal without interpolation.
+    private func value(of closure: ClosureExprSyntax) -> ExpectationValue {
+        if closure.signature == nil, closure.statements.count == 1,
+           closure.statements.first?.item.is(NilLiteralExprSyntax.self) == true {
+            return .known(nil)
         }
+        return literal(in: closure)
+            .flatMap { literal -> String? in
+                // NB: The compiler reads any line ending as a line feed, but older parser versions don't.
+                var parser = Parser(text[range(of: literal)].replacingOccurrences(of: "\r\n", with: "\n"))
+                return ExprSyntax.parse(from: &parser).as(StringLiteralExprSyntax.self)?.representedLiteralValue
+            }
+            .map { .known($0) } ?? .unknown
     }
 
     func literal(in closure: ClosureExprSyntax) -> StringLiteralExprSyntax? {
@@ -655,112 +779,258 @@ private extension InlineSnapshotRewriter {
         return closure.statements.first?.item.as(StringLiteralExprSyntax.self)
     }
 
+    /// Finds an expectation by its label, then by its position, which only counts closure literals.
+    ///
+    /// Any other closure belongs to the user, whatever its text is.
     func expectation(
         for descriptor: InlineSnapshotSyntaxDescriptor,
         in call: FunctionCallExprSyntax
     ) -> Expectation? {
+        if let argument = call.arguments.first(where: { $0.label.map { descriptor.contains(name($0)) } ?? false }) {
+            return .argument(argument)
+        }
+        if let element = call.additionalTrailingClosures.first(where: { descriptor.contains(name($0.label)) }) {
+            return .additionalTrailingClosure(element)
+        }
         let arguments = Array(call.arguments)
         let offset = firstTrailingClosureOffset(in: call.arguments) + descriptor.trailingClosureOffset
-        if arguments.indices.contains(offset) {
+        if arguments.indices.contains(offset), arguments[offset].label == nil {
             return .argument(arguments[offset])
         }
-        if offset == arguments.count {
-            return call.trailingClosure.map(Expectation.trailingClosure)
-        }
-        return call.additionalTrailingClosures
-            .first { descriptor.contains($0.label.text) }
-            .map(Expectation.additionalTrailingClosure)
+        return offset == arguments.count ? call.trailingClosure.map(Expectation.trailingClosure) : nil
     }
 
-    /// The edits that write the recordings of one call, in the order of their closures.
-    func edits(for recordings: [InlineSnapshot], in call: FunctionCallExprSyntax) -> [Edit] {
-        var hasTrailingClosure = call.trailingClosure != nil
-        return recordings.flatMap { recording -> [Edit] in
-            switch (expectation(for: recording.syntaxDescriptor, in: call), recording.actual) {
-                case let (expectation?, actual?):
-                    return replace(expectation, with: actual, label: recording.syntaxDescriptor.trailingClosureLabel, in: call)
+    /// The closures of a call that can be any of its parameters, and that are no expectation of a recording.
+    ///
+    /// Their text doesn't tell what they are: a helper can use its input as the expectation.
+    private func otherClosures(than recordedCall: RecordedCall, in call: FunctionCallExprSyntax) -> [ClosureExprSyntax] {
+        let known = recordedCall.recordings.compactMap { expectation(for: $0.syntaxDescriptor, in: call)?.node }
+        return expectations(of: call).filter { !known.contains($0.node) }.compactMap(\.closure)
+    }
+
+    /// Everything in a call that can be an expectation.
+    private func expectations(of call: FunctionCallExprSyntax) -> [Expectation] {
+        [call.trailingClosure.map(Expectation.trailingClosure)].compactMap(\.self)
+            + call.arguments.map(Expectation.argument)
+            + call.additionalTrailingClosures.map(Expectation.additionalTrailingClosure)
+    }
+
+    private func firstTrailingClosureOffset(in arguments: LabeledExprListSyntax) -> Int {
+        arguments
+            .enumerated()
+            .reversed()
+            .prefix { $0.element.expression.is(ClosureExprSyntax.self) }
+            .last?.offset
+            ?? arguments.count
+    }
+
+    /// The edits that write recordings of one call.
+    ///
+    /// The first trailing closure has no label, so it only is the expected one if the call has every closure
+    /// before it. Otherwise, expectations are written as arguments.
+    func edits(
+        for recordings: [InlineSnapshot],
+        of recordedCall: RecordedCall,
+        in call: FunctionCallExprSyntax
+    ) -> [Edit] {
+        var edits: [Edit] = []
+        var newClosures: [NewClosure] = []
+        var removed: [Syntax] = []
+        for recording in recordings {
+            let closure = recording.actual.map { self.closure(returning: $0, in: call) }
+            switch (expectation(for: recording.syntaxDescriptor, in: call), closure) {
+                case let (expectation?, closure?):
+                    edits += replace(expectation, with: closure, descriptor: recording.syntaxDescriptor)
                 case let (expectation?, nil):
-                    return [remove(expectation, from: call)]
-                case let (nil, actual?):
-                    defer { hasTrailingClosure = true }
-                    return [insert(actual, for: recording.syntaxDescriptor, in: call, hasTrailingClosure: hasTrailingClosure)]
+                    removed.append(expectation.node)
+                case let (nil, closure?):
+                    newClosures.append(NewClosure(descriptor: recording.syntaxDescriptor, source: closure))
                 case (nil, nil):
-                    return []
+                    break
             }
         }
+        edits += removeArguments(removed, from: call)
+
+        if let trailingClosure = call.trailingClosure {
+            let recording = recordedCall.recordings.first {
+                expectation(for: $0.syntaxDescriptor, in: call)?.node == Syntax(trailingClosure)
+            }
+            let losesClosureBefore = recording.map { recording in
+                recordedCall.recordings.contains {
+                    $0.syntaxDescriptor.trailingClosureOffset < recording.syntaxDescriptor.trailingClosureOffset
+                        && $0.actual == nil && $0.expected != nil
+                }
+            } ?? false
+            guard !losesClosureBefore, !removed.contains(Syntax(trailingClosure)) else {
+                return edits + moveClosuresIntoParentheses(
+                    of: call,
+                    recordedCall: recordedCall,
+                    trailingClosureLabel: recording?.syntaxDescriptor.trailingClosureLabel ?? "",
+                    removing: removed,
+                    adding: newClosures
+                )
+            }
+        }
+
+        edits += removeTrailingClosures(removed, from: call)
+        var hasTrailingClosure = call.trailingClosure != nil
+        var newArguments: [NewClosure] = []
+        for closure in newClosures {
+            if hasTrailingClosure {
+                let previous = call.additionalTrailingClosures
+                    .prefix(index(for: closure.descriptor, of: recordedCall, in: call)).last.map(Syntax.init)
+                    ?? call.trailingClosure.map(Syntax.init)
+                    ?? Syntax(call)
+                let position = end(of: previous)
+                edits.append(Edit(range: position ..< position, replacement: " \(closure.labeledSource)"))
+            } else if needsLabel(closure.descriptor, of: recordedCall, in: call) {
+                newArguments.append(closure)
+            } else {
+                hasTrailingClosure = true
+                let start = end(of: call.arguments.isEmpty ? Syntax(call.calledExpression) : Syntax(call))
+                edits.append(Edit(range: start ..< end(of: call), replacement: " \(closure.source)"))
+            }
+        }
+        return newArguments.isEmpty ? edits : edits + add(newArguments, to: call, of: recordedCall, removing: removed)
+    }
+
+    /// Whether a new expectation must be an argument with a label.
+    ///
+    /// Without a label it would be the first closure that a helper takes and that the call leaves out. It also
+    /// can't come after the arguments that pass on the source location.
+    private func needsLabel(
+        _ descriptor: InlineSnapshotSyntaxDescriptor,
+        of recordedCall: RecordedCall,
+        in call: FunctionCallExprSyntax
+    ) -> Bool {
+        let hasLocation = call.arguments.contains { argument in
+            ["fileID", "filePath", "line", "column"].contains(argument.label.map(name) ?? "")
+        }
+        return descriptor.trailingClosureOffset > 0
+            || hasLocation
+            || call.arguments.contains { $0.expression.is(ClosureExprSyntax.self) }
+            || recordedCall.recordings.contains { expectation(for: $0.syntaxDescriptor, in: call) != nil }
     }
 
     private func replace(
         _ expectation: Expectation,
-        with actual: String,
-        label: String,
-        in call: FunctionCallExprSyntax
+        with closure: String,
+        descriptor: InlineSnapshotSyntaxDescriptor
     ) -> [Edit] {
-        guard let closure = expectation.closure else {
-            return []
-        }
         var edits: [Edit] = []
-        let oldLabel: TokenSyntax? = switch expectation {
-            case let .argument(argument): argument.label
-            case .trailingClosure: nil
-            case let .additionalTrailingClosure(element): element.label
+        if let label = expectation.label, descriptor.deprecatedTrailingClosureLabels.contains(name(label)) {
+            edits.append(Edit(range: range(of: label), replacement: descriptor.trailingClosureLabel))
         }
-        if let oldLabel, oldLabel.text != label {
-            edits.append(Edit(range: range(of: oldLabel), replacement: label))
+        if let oldClosure = expectation.closure {
+            edits.append(Edit(range: range(of: oldClosure), replacement: closure))
         }
-        edits.append(Edit(range: range(of: closure), replacement: self.closure(returning: actual, in: call)))
         return edits
     }
 
-    private func insert(
-        _ actual: String,
-        for descriptor: InlineSnapshotSyntaxDescriptor,
-        in call: FunctionCallExprSyntax,
-        hasTrailingClosure: Bool
-    ) -> Edit {
-        let closure = closure(returning: actual, in: call)
-        guard hasTrailingClosure else {
-            let end = end(of: call)
-            if call.arguments.isEmpty {
-                return Edit(range: self.end(of: call.calledExpression) ..< end, replacement: " \(closure)")
+    private func removeArguments(_ removed: [Syntax], from call: FunctionCallExprSyntax) -> [Edit] {
+        let arguments = Array(call.arguments)
+        return arguments.enumerated().filter { removed.contains(Syntax($0.element)) }.map { index, argument in
+            let range = if arguments[..<index].contains(where: { !removed.contains(Syntax($0)) }) {
+                end(of: arguments[index - 1].expression) ..< end(of: argument.expression)
+            } else {
+                start(of: argument) ..< (index + 1 < arguments.count ? start(of: arguments[index + 1]) : end(of: argument))
             }
-            return Edit(range: end ..< end, replacement: " \(closure)")
+            return Edit(range: range, replacement: "")
         }
-        let firstOffset = firstTrailingClosureOffset(in: call.arguments) - call.arguments.count
-        let index = firstOffset + descriptor.trailingClosureOffset - 1
-        let previous = call.additionalTrailingClosures.prefix(max(0, index)).last.map(Syntax.init)
-            ?? call.trailingClosure.map(Syntax.init)
-            ?? Syntax(call)
-        let position = end(of: previous)
-        return Edit(range: position ..< position, replacement: " \(descriptor.trailingClosureLabel): \(closure)")
     }
 
-    private func remove(_ expectation: Expectation, from call: FunctionCallExprSyntax) -> Edit {
-        switch expectation {
-            case let .argument(argument):
-                let arguments = Array(call.arguments)
-                let index = arguments.firstIndex(of: argument) ?? 0
-                if index > 0 {
-                    return Edit(range: end(of: arguments[index - 1].expression) ..< end(of: argument.expression), replacement: "")
-                }
-                let next = arguments.count > 1 ? start(of: arguments[1]) : end(of: argument)
-                return Edit(range: start(of: argument) ..< next, replacement: "")
-
-            case let .trailingClosure(closure):
-                if let next = call.additionalTrailingClosures.first {
-                    return Edit(range: start(of: closure) ..< start(of: next.closure), replacement: "")
-                }
-                if let rightParen = call.rightParen {
-                    return Edit(range: end(of: rightParen) ..< end(of: closure), replacement: "")
-                }
-                return Edit(range: end(of: call.calledExpression) ..< end(of: closure), replacement: "()")
-
-            case let .additionalTrailingClosure(element):
-                let previous = call.additionalTrailingClosures.prefix { $0 != element }.last.map(Syntax.init)
-                    ?? call.trailingClosure.map(Syntax.init)
-                    ?? Syntax(call)
-                return Edit(range: end(of: previous) ..< end(of: element), replacement: "")
+    /// Removes labeled trailing closures.
+    private func removeTrailingClosures(_ removed: [Syntax], from call: FunctionCallExprSyntax) -> [Edit] {
+        var previousEnd = call.trailingClosure.map(end(of:)) ?? end(of: call)
+        var edits: [Edit] = []
+        for closure in call.additionalTrailingClosures {
+            if removed.contains(Syntax(closure)) {
+                edits.append(Edit(range: previousEnd ..< end(of: closure), replacement: ""))
+            }
+            previousEnd = end(of: closure)
         }
+        return edits
+    }
+
+    /// Moves all trailing closures into the parentheses, where each one has a label.
+    private func moveClosuresIntoParentheses(
+        of call: FunctionCallExprSyntax,
+        recordedCall: RecordedCall,
+        trailingClosureLabel: String,
+        removing removed: [Syntax],
+        adding newClosures: [NewClosure]
+    ) -> [Edit] {
+        var arguments: [(node: Syntax?, prefix: String)] = []
+        let closures = [(call.trailingClosure.map(Syntax.init), "\(trailingClosureLabel): ")]
+            + call.additionalTrailingClosures.map { (Syntax($0), "") }
+        for (index, (node, label)) in closures.enumerated() {
+            if let node, !removed.contains(node) {
+                arguments.append((node, label))
+            }
+            for closure in newClosures where self.index(for: closure.descriptor, of: recordedCall, in: call) == index {
+                arguments.append((nil, closure.labeledSource))
+            }
+        }
+
+        var needsComma = call.arguments.contains { !removed.contains(Syntax($0)) } && call.arguments.last?.trailingComma == nil
+        var position = call.rightParen.map(start(of:)) ?? end(of: call.calledExpression)
+        var replacement = call.leftParen == nil ? "(" : ""
+        var edits: [Edit] = []
+        for (node, prefix) in arguments {
+            replacement += (needsComma ? ", " : "") + prefix
+            needsComma = true
+            if let node {
+                edits.append(Edit(range: position ..< start(of: node), replacement: replacement))
+                position = end(of: node)
+                replacement = ""
+            }
+        }
+        edits.append(Edit(range: position ..< end(of: call), replacement: replacement + ")"))
+        return edits
+    }
+
+    /// Adds arguments in the order of their closures, and before the arguments that pass on the source
+    /// location, which are last by convention.
+    private func add(
+        _ newArguments: [NewClosure],
+        to call: FunctionCallExprSyntax,
+        of recordedCall: RecordedCall,
+        removing removed: [Syntax]
+    ) -> [Edit] {
+        let arguments = Array(call.arguments)
+        let isKept = arguments.map { !removed.contains(Syntax($0)) }
+        guard isKept.contains(true) else {
+            let position = arguments.last.map(end(of:)) ?? call.leftParen.map(end(of:)) ?? end(of: call)
+            let replacement = newArguments.map(\.labeledSource).joined(separator: ", ")
+            return [Edit(range: position ..< position, replacement: replacement)]
+        }
+        return newArguments.map { argument in
+            let laterDescriptors = recordedCall.descriptors(after: argument.descriptor)
+            let index = arguments.firstIndex { other in
+                let label = other.label.map(name) ?? ""
+                return ["fileID", "file", "filePath", "function", "line", "column"].contains(label)
+                    || laterDescriptors.contains { $0.contains(label) }
+            } ?? arguments.count
+            if isKept[..<index].contains(true) {
+                let position = end(of: arguments[index - 1].expression)
+                return Edit(range: position ..< position, replacement: ", \(argument.labeledSource)")
+            }
+            let position = start(of: arguments[index])
+            return Edit(range: position ..< position, replacement: "\(argument.labeledSource), ")
+        }
+    }
+
+    /// The index of the labeled trailing closure that a new one comes before.
+    private func index(
+        for descriptor: InlineSnapshotSyntaxDescriptor,
+        of recordedCall: RecordedCall,
+        in call: FunctionCallExprSyntax
+    ) -> Int {
+        let closuresInParentheses = call.arguments.count - firstTrailingClosureOffset(in: call.arguments)
+        let laterDescriptors = recordedCall.descriptors(after: descriptor)
+        let labels = call.additionalTrailingClosures.map { name($0.label) }
+        let laterIndex = labels.firstIndex { label in laterDescriptors.contains { $0.contains(label) } } ?? labels.count
+        return max(0, min(descriptor.trailingClosureOffset - closuresInParentheses - 1, laterIndex))
     }
 
     /// The source of a closure that returns a string, for the line that a call's arguments start in.

@@ -1,6 +1,5 @@
 import Foundation
 @_spi(Internals) import SnapshotTesting
-import SwiftParser
 import SwiftSyntax
 import XCTest
 
@@ -58,8 +57,9 @@ public struct InlineSnapshotAssertionOptions: Sendable {
 ///   - message: An optional description of the assertion, for inclusion in test results.
 ///   - options: Options that control recording, timeout, and source rewriting.
 ///   - expected: An optional closure that returns a previously generated snapshot. When omitted,
-///     the library will automatically write a snapshot into your test file at the call sight of
-///     the assertion.
+///     the library will automatically write a snapshot into your test file at the call site of the
+///     assertion, unless the value is `nil`. A `nil` value has no snapshot, and passes without this
+///     closure.
 ///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
 ///     which this function was called.
 ///   - filePath: The file in which failure occurred. Defaults to the file path of the test case in
@@ -94,6 +94,7 @@ public struct InlineSnapshotAssertionOptions: Sendable {
         do {
             let actual = try value().map { try takeSnapshot(of: $0, as: snapshotting, timeout: options.timeout) }
             let expected = expected?()
+
             // Returns an earlier run of the assertion that has another value.
             @MainActor func recordSnapshot(_ actual: String?) -> InlineSnapshot? {
                 // NB: Write snapshot state before calling `XCTFail` in case `continueAfterFailure = false`
@@ -113,7 +114,7 @@ public struct InlineSnapshotAssertionOptions: Sendable {
             }
 
             @MainActor func conflictFailure(_ conflict: InlineSnapshot) -> String {
-                let difference = snapshotting.diffing.diffV2(conflict.actual ?? "", actual ?? "")?.0 ?? ""
+                let difference = difference(from: conflict.actual, to: actual) ?? ""
                 return """
                 No snapshot was recorded, because this assertion ran more than once with different values. Use a \
                 separate assertion for each value. Difference between the values: …
@@ -121,6 +122,27 @@ public struct InlineSnapshotAssertionOptions: Sendable {
                 \(difference.indenting(by: 2))
                 """
             }
+
+            // Describes how two values differ, or returns `nil` if they are the same.
+            @MainActor func difference(from old: String?, to new: String?) -> String? {
+                if let difference = snapshotting.diffing.diffV2(old ?? "", new ?? "")?.0 {
+                    return difference
+                }
+                return switch (old, new) {
+                    case (nil, _?): "The value is an empty string instead of nil."
+                    case (_?, nil): "The value is nil instead of an empty string."
+                    default: nil
+                }
+            }
+
+            if expected == nil, actual == nil {
+                if record != .never {
+                    // NB: This tells the file writer which closures the call leaves out.
+                    _ = recordSnapshot(nil)
+                }
+                return
+            }
+
             guard record != .all,
                   (record != .missing && record != .failed) || expected != nil else {
                 if let conflict = recordSnapshot(actual) {
@@ -136,7 +158,7 @@ public struct InlineSnapshotAssertionOptions: Sendable {
                     Automatically recorded a new snapshot for "\(options.syntaxDescriptor.trailingClosureLabel)".
                     """
                 }
-                if let difference = snapshotting.diffing.diffV2(expected ?? "", actual ?? "")?.0 {
+                if let difference = difference(from: expected, to: actual) {
                     failure += " Difference: …\n\n\(difference.indenting(by: 2))"
                 }
                 recordIssue(
@@ -165,9 +187,10 @@ public struct InlineSnapshotAssertionOptions: Sendable {
                 )
                 return
             }
-            guard let difference = snapshotting.diffing.diffV2(expected, actual ?? "")?.0 else {
-                if record == .failed {
-                    // NB: Another run of this assertion can fail, and must not replace what passes here.
+            guard let difference = difference(from: expected, to: actual) else {
+                if record != .never {
+                    // NB: Another run or another snapshot of this call can fail. It must not replace what
+                    //     passes here.
                     _ = recordSnapshot(expected)
                 }
                 return
@@ -230,8 +253,9 @@ public struct InlineSnapshotAssertionOptions: Sendable {
 ///   - message: An optional description of the assertion, for inclusion in test results.
 ///   - options: Options that control recording, timeout, and source rewriting.
 ///   - expected: An optional closure that returns a previously generated snapshot. When omitted,
-///     the library will automatically write a snapshot into your test file at the call sight of
-///     the assertion.
+///     the library will automatically write a snapshot into your test file at the call site of the
+///     assertion, unless the value is `nil`. A `nil` value has no snapshot, and passes without this
+///     closure.
 ///   - fileID: The file ID in which failure occurred. Defaults to the file ID of the test case in
 ///     which this function was called.
 ///   - filePath: The file in which failure occurred. Defaults to the file path of the test case in
@@ -352,6 +376,9 @@ public struct InlineSnapshotSyntaxDescriptor: Hashable, Sendable {
     ///   // Inline snapshot...
     /// }
     /// ```
+    ///
+    /// A closure without a label at this offset is replaced when a snapshot is recorded again. If a call
+    /// leaves out an earlier closure, the snapshot needs its label.
     public var trailingClosureOffset: Int
 
     /// Initializes an inline snapshot syntax descriptor.
@@ -395,17 +422,8 @@ public struct InlineSnapshotSyntaxDescriptor: Hashable, Sendable {
         line: UInt,
         column: UInt
     ) {
-        var trailingClosureLine: Int?
-        if let testSource = try? failureTestSources.source(for: File(path: filePath)) {
-            let visitor = SnapshotVisitor(
-                functionCallLine: Int(line),
-                functionCallColumn: Int(column),
-                sourceLocationConverter: testSource.sourceLocationConverter,
-                syntaxDescriptor: self
-            )
-            visitor.walk(testSource.sourceFile)
-            trailingClosureLine = visitor.trailingClosureLine
-        }
+        let trailingClosureLine = failureTestSources.source(for: File(path: filePath))?
+            .expectationLine(for: self, line: line, column: column)
         recordIssue(
             message(),
             fileID: fileID,
@@ -478,116 +496,26 @@ public struct InlineSnapshotSyntaxDescriptor: Hashable, Sendable {
 
 @_spi(Internals) public let inlineSnapshotState: LockIsolated<[File: InlineSnapshotLog]> = LockIsolated([:])
 
-private struct TestSource {
-    let sourceFile: SourceFileSyntax
-    let sourceLocationConverter: SourceLocationConverter
-}
-
-private func testSource(file: File) throws -> TestSource {
-    let filePath = "\(file.path)"
-    let source = try String(contentsOfFile: filePath, encoding: .utf8)
-    let sourceFile = Parser.parse(source: source)
-    return TestSource(
-        sourceFile: sourceFile,
-        sourceLocationConverter: SourceLocationConverter(fileName: filePath, tree: sourceFile)
-    )
-}
-
 // NB: Parse each test file once when locating failures. Files are only rewritten at exit, which
 //     reads them fresh.
 private let failureTestSources = TestSourceCache()
 
 private final class TestSourceCache: @unchecked Sendable {
-    private var sources: [File: TestSource] = [:]
+    private var sources: [File: InlineSnapshotRewriter] = [:]
     private let lock = NSLock()
 
-    func source(for file: File) throws -> TestSource {
+    func source(for file: File) -> InlineSnapshotRewriter? {
         lock.lock()
         defer { lock.unlock() }
         if let source = sources[file] {
             return source
         }
-        let source = try testSource(file: file)
-        sources[file] = source
-        return source
-    }
-}
-
-func firstTrailingClosureOffset(in arguments: LabeledExprListSyntax) -> Int {
-    arguments
-        .enumerated()
-        .reversed()
-        .prefix { $0.element.expression.is(ClosureExprSyntax.self) }
-        .last?.offset
-        ?? arguments.count
-}
-
-private final class SnapshotVisitor: SyntaxVisitor {
-    let functionCallColumn: Int
-    let functionCallLine: Int
-    let sourceLocationConverter: SourceLocationConverter
-    let syntaxDescriptor: InlineSnapshotSyntaxDescriptor
-    var trailingClosureLine: Int?
-
-    init(
-        functionCallLine: Int,
-        functionCallColumn: Int,
-        sourceLocationConverter: SourceLocationConverter,
-        syntaxDescriptor: InlineSnapshotSyntaxDescriptor
-    ) {
-        self.functionCallColumn = functionCallColumn
-        self.functionCallLine = functionCallLine
-        self.sourceLocationConverter = sourceLocationConverter
-        self.syntaxDescriptor = syntaxDescriptor
-        super.init(viewMode: .all)
-    }
-
-    override func visit(_ functionCallExpr: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-        let location = functionCallExpr.calledExpression
-            .endLocation(converter: self.sourceLocationConverter, afterTrailingTrivia: true)
-        guard self.functionCallLine == location.line,
-              self.functionCallColumn == location.column else {
-            return .visitChildren
+        guard let source = try? String(contentsOfFile: "\(file.path)", encoding: .utf8) else {
+            return nil
         }
-
-        let arguments = functionCallExpr.arguments
-        let trailingClosureOffset =
-            firstTrailingClosureOffset(in: arguments)
-                + self.syntaxDescriptor.trailingClosureOffset
-
-        let centeredTrailingClosureOffset = trailingClosureOffset - arguments.count
-
-        switch centeredTrailingClosureOffset {
-            case ..<0:
-                let index = arguments.index(arguments.startIndex, offsetBy: trailingClosureOffset)
-                self.trailingClosureLine =
-                    arguments[index]
-                        .startLocation(converter: self.sourceLocationConverter)
-                        .line
-
-            case 0:
-                self.trailingClosureLine = functionCallExpr.trailingClosure.map {
-                    $0
-                        .startLocation(converter: self.sourceLocationConverter)
-                        .line
-                }
-
-            case 1...:
-                let index = functionCallExpr.additionalTrailingClosures.index(
-                    functionCallExpr.additionalTrailingClosures.startIndex,
-                    offsetBy: centeredTrailingClosureOffset - 1
-                )
-                if centeredTrailingClosureOffset - 1 < functionCallExpr.additionalTrailingClosures.count {
-                    self.trailingClosureLine =
-                        functionCallExpr.additionalTrailingClosures[index]
-                            .startLocation(converter: self.sourceLocationConverter)
-                            .line
-                }
-
-            default:
-                break
-        }
-        return .skipChildren
+        let rewriter = withLargeStack { InlineSnapshotRewriter(source: source) }
+        sources[file] = rewriter
+        return rewriter
     }
 }
 

@@ -312,13 +312,14 @@
             for expected in ["Old", nil] {
                 let recording = recording(of: "New", expected: expected, in: source)
                 let result = rewrite(source, [recording], changed: changed)
-                #expect(result.source == source)
-                #expect(result.unplaced == [
-                    UnplacedInlineSnapshot(
-                        recording: recording,
-                        reason: changed || expected != nil ? .expectationChanged : .anotherClosure
-                    )
-                ])
+                if changed || expected == nil {
+                    #expect(result.source == source)
+                    #expect(result.unplaced.map(\.reason) == [changed ? .expectationChanged : .anotherClosure])
+                } else {
+                    // The assertion is in the recorded place, so a helper gave it another text.
+                    #expect(result.source == source.replacingOccurrences(of: "Edited", with: "New"))
+                    #expect(result.unplaced == [])
+                }
             }
         }
 
