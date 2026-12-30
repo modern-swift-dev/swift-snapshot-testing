@@ -230,7 +230,6 @@
         return InlineSnapshot(
             expected: expected,
             actual: actual,
-            wasRecording: true,
             syntaxDescriptor: InlineSnapshotSyntaxDescriptor(
                 trailingClosureLabel: label,
                 trailingClosureOffset: offset

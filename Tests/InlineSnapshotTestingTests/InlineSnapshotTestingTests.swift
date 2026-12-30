@@ -319,28 +319,30 @@ final class InlineSnapshotTestingTests: BaseTestCase {
         let file = File(path: #filePath)
         let functions: [String] = [#function, "helper()"]
         inlineSnapshotState.withLock {
-            $0[file] = functions.map {
+            $0[file] = InlineSnapshotLog(functions.map {
                 InlineSnapshot(
                     expected: nil,
                     actual: "value",
-                    wasRecording: false,
                     syntaxDescriptor: InlineSnapshotSyntaxDescriptor(),
                     function: $0,
                     line: 1,
                     column: 1
                 )
-            }
+            })
         }
         addRunningTest(RunningTest(self))
         XCTAssertEqual(
-            inlineSnapshotState.withLock { $0[file]?.map(\.enclosingTypes) },
+            inlineSnapshotState.withLock { $0[file]?.recordings.map(\.enclosingTypes) },
             [[["InlineSnapshotTestingTests"], ["BaseTestCase"]], []]
         )
     }
 
     #if canImport(Darwin)
         func testRecordFailed_IncorrectExpectation() {
-            let initialInlineSnapshotState = inlineSnapshotState.withLock { $0 }
+            let initialInlineSnapshotState = inlineSnapshotState.withLock { state in
+                defer { state = [:] }
+                return state
+            }
             defer { inlineSnapshotState.withLock { $0 = initialInlineSnapshotState } }
 
             XCTExpectFailure {
@@ -373,7 +375,10 @@ final class InlineSnapshotTestingTests: BaseTestCase {
 
     #if canImport(Darwin)
         func testRecordFailed_MissingExpectation() {
-            let initialInlineSnapshotState = inlineSnapshotState.withLock { $0 }
+            let initialInlineSnapshotState = inlineSnapshotState.withLock { state in
+                defer { state = [:] }
+                return state
+            }
             defer { inlineSnapshotState.withLock { $0 = initialInlineSnapshotState } }
 
             XCTExpectFailure {

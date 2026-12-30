@@ -85,12 +85,7 @@ final class InlineSnapshotTestObserver: NSObject, XCTestObservation {
 @_spi(Internals) public func addRunningTest(_ test: RunningTest) {
     inlineSnapshotState.withLock { state in
         for file in Array(state.keys) {
-            for index in state[file, default: []].indices.reversed() {
-                guard let recording = state[file]?[index], recording.enclosingTypes == nil else {
-                    break
-                }
-                state[file]?[index].enclosingTypes = test.types(declaring: recording.function)
-            }
+            state[file]?.addRunningTest(test)
         }
     }
 }

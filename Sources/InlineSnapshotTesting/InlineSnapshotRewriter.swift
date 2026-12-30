@@ -26,6 +26,9 @@ import SwiftSyntax
         /// The test ran without an expectation, but the call has a closure where it belongs.
         case anotherClosure
 
+        /// The assertion ran more than once with different values.
+        case conflictingValues
+
         /// The file could not be read or written.
         case fileError(String)
     }
@@ -62,6 +65,9 @@ extension UnplacedInlineSnapshot.Reason: CustomStringConvertible {
                 The call has another closure where the snapshot belongs. If the helper takes a closure before the \
                 snapshot, set the 'trailingClosureOffset' of its syntax descriptor.
                 """
+
+            case .conflictingValues:
+                "The assertion ran more than once with different values. Use a separate assertion for each value."
 
             case let .fileError(error):
                 error
@@ -192,7 +198,7 @@ private struct RecordedCall {
     let position: SourcePosition
     let function: String
 
-    /// The recordings by the order of the closures they belong to.
+    /// The recordings by the order of the closures they belong to, one for each closure.
     var recordings: [InlineSnapshot]
 
     var enclosingTypes: [[String]] {
@@ -306,13 +312,13 @@ private struct InlineSnapshotRewriter {
     }
 
     func rewrite(_ recordings: [InlineSnapshot], sourceChangedSinceBuild: Bool) -> InlineSnapshotRewrite {
-        let recordedCalls = recordedCalls(recordings)
+        var unplaced: [UnplacedInlineSnapshot] = []
+        let recordedCalls = recordedCalls(recordings, unplaced: &unplaced)
         let calls = sourceChangedSinceBuild
             ? callsInOrder(for: recordedCalls)
             : recordedCalls.map(callAtPosition(of:))
 
         var edits: [Edit] = []
-        var unplaced: [UnplacedInlineSnapshot] = []
         for (recordedCall, call) in zip(recordedCalls, calls) {
             switch call {
                 case let .success(call):
@@ -332,13 +338,12 @@ private struct InlineSnapshotRewriter {
                     let newEdits = self.edits(for: writable, in: call)
                     if edits.contains(where: { edit in newEdits.contains { $0.overlaps(edit) } }) {
                         // NB: The call is inside an expectation that is replaced.
-                        unplaced += writable.map { UnplacedInlineSnapshot(recording: $0, reason: .assertionNotFound) }
+                        unplaced += writable.unplaced(.assertionNotFound)
                     } else {
                         edits += newEdits
                     }
                 case let .failure(error):
-                    unplaced += recordedCall.recordings.filter { !$0.isUnchanged }
-                        .map { UnplacedInlineSnapshot(recording: $0, reason: error.reason) }
+                    unplaced += recordedCall.recordings.unplaced(error.reason)
             }
         }
         return InlineSnapshotRewrite(source: applying(edits), unplaced: unplaced)
@@ -359,20 +364,26 @@ private struct InlineSnapshotRewriter {
     }
 
     /// Groups recordings by the call they come from, in source order.
-    private func recordedCalls(_ recordings: [InlineSnapshot]) -> [RecordedCall] {
-        var calls: [SourcePosition: [String: RecordedCall]] = [:]
-        for recording in recordings {
-            let position = SourcePosition(
-                line: Int(clamping: recording.line),
-                column: Int(clamping: recording.column)
-            )
-            var call = calls[position]?[recording.function]
-                ?? RecordedCall(position: position, function: recording.function, recordings: [])
-            call.recordings.removeAll { $0.syntaxDescriptor == recording.syntaxDescriptor }
-            call.recordings.append(recording)
-            calls[position, default: [:]][recording.function] = call
+    private func recordedCalls(
+        _ recordings: [InlineSnapshot],
+        unplaced: inout [UnplacedInlineSnapshot]
+    ) -> [RecordedCall] {
+        struct Key: Hashable {
+            let position: SourcePosition
+            let function: String
         }
-        return calls.values.flatMap(\.values)
+        var calls: [Key: RecordedCall] = [:]
+        for assertion in InlineSnapshotLog(recordings).assertions {
+            let recording = assertion.recording
+            if let conflict = assertion.conflict {
+                unplaced += [recording, conflict].unplaced(.conflictingValues)
+                continue
+            }
+            let position = SourcePosition(line: Int(clamping: recording.line), column: Int(clamping: recording.column))
+            let call = RecordedCall(position: position, function: recording.function, recordings: [])
+            calls[Key(position: position, function: recording.function), default: call].recordings.append(recording)
+        }
+        return calls.values
             .map { call in
                 var call = call
                 call.recordings.sort {
@@ -789,13 +800,20 @@ private extension InlineSnapshotRewriter {
     }
 }
 
-private extension InlineSnapshot {
+extension InlineSnapshot {
     var isUnchanged: Bool {
         expected.hasSameText(as: actual)
     }
 }
 
-private extension String? {
+extension [InlineSnapshot] {
+    /// Reports the recordings that change something.
+    func unplaced(_ reason: UnplacedInlineSnapshot.Reason) -> [UnplacedInlineSnapshot] {
+        filter { !$0.isUnchanged }.map { UnplacedInlineSnapshot(recording: $0, reason: reason) }
+    }
+}
+
+extension String? {
     /// Compares the exact text. `==` ignores how characters are composed.
     func hasSameText(as other: String?) -> Bool {
         map { Array($0.utf8) } == other.map { Array($0.utf8) }

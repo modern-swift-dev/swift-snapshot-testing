@@ -94,14 +94,14 @@ public struct InlineSnapshotAssertionOptions: Sendable {
         do {
             let actual = try value().map { try takeSnapshot(of: $0, as: snapshotting, timeout: options.timeout) }
             let expected = expected?()
-            func recordSnapshot() {
+            // Returns an earlier run of the assertion that has another value.
+            @MainActor func recordSnapshot(_ actual: String?) -> InlineSnapshot? {
                 // NB: Write snapshot state before calling `XCTFail` in case `continueAfterFailure = false`
                 inlineSnapshotState.withLock {
-                    $0[File(path: filePath), default: []].append(
+                    $0[File(path: filePath), default: InlineSnapshotLog()].record(
                         InlineSnapshot(
                             expected: expected,
                             actual: actual,
-                            wasRecording: record == .all || record == .failed,
                             syntaxDescriptor: options.syntaxDescriptor,
                             function: "\(function)",
                             line: line,
@@ -111,9 +111,22 @@ public struct InlineSnapshotAssertionOptions: Sendable {
                     )
                 }
             }
+
+            @MainActor func conflictFailure(_ conflict: InlineSnapshot) -> String {
+                let difference = snapshotting.diffing.diffV2(conflict.actual ?? "", actual ?? "")?.0 ?? ""
+                return """
+                No snapshot was recorded, because this assertion ran more than once with different values. Use a \
+                separate assertion for each value. Difference between the values: …
+
+                \(difference.indenting(by: 2))
+                """
+            }
             guard record != .all,
                   (record != .missing && record != .failed) || expected != nil else {
-                recordSnapshot()
+                if let conflict = recordSnapshot(actual) {
+                    recordIssue(conflictFailure(conflict), fileID: fileID, filePath: filePath, line: line, column: column)
+                    return
+                }
 
                 var failure = if options.syntaxDescriptor.trailingClosureLabel
                     == InlineSnapshotSyntaxDescriptor.defaultTrailingClosureLabel {
@@ -153,6 +166,10 @@ public struct InlineSnapshotAssertionOptions: Sendable {
                 return
             }
             guard let difference = snapshotting.diffing.diffV2(expected, actual ?? "")?.0 else {
+                if record == .failed {
+                    // NB: Another run of this assertion can fail, and must not replace what passes here.
+                    _ = recordSnapshot(expected)
+                }
                 return
             }
 
@@ -164,8 +181,7 @@ public struct InlineSnapshotAssertionOptions: Sendable {
             """
 
             if record == .failed {
-                recordSnapshot()
-                failureMessage += "\n\nA new snapshot was automatically recorded."
+                failureMessage += "\n\n" + (recordSnapshot(actual).map(conflictFailure) ?? "A new snapshot was automatically recorded.")
             }
 
             options.syntaxDescriptor.fail(
@@ -432,7 +448,6 @@ public struct InlineSnapshotSyntaxDescriptor: Hashable, Sendable {
 @_spi(Internals) public struct InlineSnapshot: Hashable, Sendable {
     public var expected: String?
     public var actual: String?
-    public var wasRecording: Bool
     public var syntaxDescriptor: InlineSnapshotSyntaxDescriptor
     public var function: String
     public var line: UInt
@@ -445,7 +460,6 @@ public struct InlineSnapshotSyntaxDescriptor: Hashable, Sendable {
     public init(
         expected: String?,
         actual: String?,
-        wasRecording: Bool,
         syntaxDescriptor: InlineSnapshotSyntaxDescriptor,
         function: String,
         line: UInt,
@@ -454,7 +468,6 @@ public struct InlineSnapshotSyntaxDescriptor: Hashable, Sendable {
     ) {
         self.expected = expected
         self.actual = actual
-        self.wasRecording = wasRecording
         self.syntaxDescriptor = syntaxDescriptor
         self.function = function
         self.line = line
@@ -463,7 +476,7 @@ public struct InlineSnapshotSyntaxDescriptor: Hashable, Sendable {
     }
 }
 
-@_spi(Internals) public let inlineSnapshotState: LockIsolated<[File: [InlineSnapshot]]> = LockIsolated([:])
+@_spi(Internals) public let inlineSnapshotState: LockIsolated<[File: InlineSnapshotLog]> = LockIsolated([:])
 
 private struct TestSource {
     let sourceFile: SourceFileSyntax
@@ -620,8 +633,6 @@ extension String {
     ) rethrows -> T {
         lock.lock()
         defer { lock.unlock() }
-        var value = _value
-        defer { _value = value }
-        return try operation(&value)
+        return try operation(&_value)
     }
 }

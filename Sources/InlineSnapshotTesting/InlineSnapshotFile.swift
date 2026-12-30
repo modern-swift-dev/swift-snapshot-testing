@@ -4,24 +4,22 @@ import Foundation
 ///
 /// The tests have ended when this runs, so it can't record an issue for them.
 func writeInlineSnapshots() {
-    let recordings = inlineSnapshotState.withLock { state in
+    let files = inlineSnapshotState.withLock { state in
         defer { state.removeAll() }
         return state
     }
-    for (file, recordings) in recordings {
+    for (file, log) in files where log.recordings.contains(where: { !$0.isUnchanged }) {
         let path = "\(file.path)"
-        for unplaced in writeInlineSnapshots(recordings, toFile: path, builtAt: buildDate(of: file)) {
-            let recording = unplaced.recording
-            FileHandle.standardError.write(
-                Data(
-                    """
-                    \(path):\(recording.line):\(recording.column): error: \
-                    The inline snapshot recorded by "\(recording.function)" was not written. \
-                    \(unplaced.reason)
+        let errors = writeInlineSnapshots(log.recordings, toFile: path, builtAt: buildDate(of: file)).map { unplaced in
+            """
+            \(path):\(unplaced.recording.line):\(unplaced.recording.column): error: \
+            The inline snapshot recorded by "\(unplaced.recording.function)" was not written. \(unplaced.reason)
 
-                    """.utf8
-                )
-            )
+            """
+        }
+        // NB: An assertion that ran with several values is reported once.
+        for (index, error) in errors.enumerated() where !errors[..<index].contains(error) {
+            FileHandle.standardError.write(Data(error.utf8))
         }
     }
 }
@@ -66,9 +64,7 @@ func writeInlineSnapshots() {
         }
         return rewrite.unplaced
     } catch {
-        return recordings.map {
-            UnplacedInlineSnapshot(recording: $0, reason: .fileError(error.localizedDescription))
-        }
+        return recordings.unplaced(.fileError(error.localizedDescription))
     }
 }
 
