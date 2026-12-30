@@ -10,11 +10,17 @@
 
     public extension Trait where Self == _SnapshotsTestTrait {
         /// Configure snapshot testing in a suite or test.
+        ///
+        /// The trait also numbers unnamed snapshots from 1 whenever a test case runs. Tests that are
+        /// repeated need it.
         static var snapshots: Self {
             snapshots()
         }
 
         /// Configure snapshot testing in a suite or test.
+        ///
+        /// The trait also numbers unnamed snapshots from 1 whenever a test case runs. Tests that are
+        /// repeated need it.
         ///
         /// - Parameters:
         ///   - record: The record mode of the test.

@@ -347,6 +347,8 @@ public struct SnapshotTestingConfiguration: Sendable {
     /// The filename strategy for unnamed snapshots.
     public enum SnapshotNaming: Equatable, Sendable {
         /// Appends an incrementing number to each unnamed snapshot filename.
+        ///
+        /// Swift Testing tests that are repeated or parameterized need the `.snapshots` trait for this.
         case numbered
 
         /// Uses only the test name. A test may take at most one unnamed snapshot per file format.

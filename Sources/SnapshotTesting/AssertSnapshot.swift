@@ -383,16 +383,15 @@ public struct SnapshotAssertionOptions: Sendable {
     line: UInt = #line,
     column: UInt = #column
 ) {
-    try? strategies.forEach { strategy in
+    try? strategies.enumerated().forEach { index, strategy in
         assertSnapshot(
             of: try value(),
             as: strategy,
+            naming: .unnamed,
             options: options,
-            fileID: fileID,
-            file: filePath,
-            testName: testName,
-            line: line,
-            column: column
+            caller: SnapshotCaller(
+                fileID: fileID, filePath: filePath, testName: testName, line: line, column: column, index: index
+            )
         )
     }
 }
@@ -445,9 +444,11 @@ public struct SnapshotAssertionOptions: Sendable {
 ///   named name: String? = nil,
 ///   record: SnapshotTestingConfiguration.Record? = nil,
 ///   timeout: TimeInterval = 5,
+///   fileID: StaticString = #fileID,
 ///   file: StaticString = #filePath,
 ///   testName: String = #function,
-///   line: UInt = #line
+///   line: UInt = #line,
+///   column: UInt = #column
 ///   ) {
 ///
 ///     let snapshotDirectory = ProcessInfo.processInfo.environment["SNAPSHOT_REFERENCE_DIR"]! + "/" + #file
@@ -460,8 +461,11 @@ public struct SnapshotAssertionOptions: Sendable {
 ///         snapshotDirectory: snapshotDirectory,
 ///         timeout: timeout
 ///       ),
+///       fileID: fileID,
 ///       file: file,
-///       testName: testName
+///       testName: testName,
+///       line: line,
+///       column: column
 ///     )
 ///     guard let message = failure else { return }
 ///     XCTFail(message, file: file, line: line)
@@ -713,17 +717,19 @@ public struct SnapshotAssertionOptions: Sendable {
     line: UInt = #line,
     column: UInt = #column
 ) async {
-    for strategy in strategies {
-        await assertSnapshotAsync(
+    for (index, strategy) in strategies.enumerated() {
+        let failure = await verifySnapshotAsync(
             of: try value(),
             as: strategy,
+            naming: .unnamed,
             options: options,
-            fileID: fileID,
-            file: filePath,
-            testName: testName,
-            line: line,
-            column: column
+            caller: SnapshotCaller(
+                fileID: fileID, filePath: filePath, testName: testName, line: line, column: column, index: index
+            )
         )
+        if let failure {
+            recordIssue(failure, fileID: fileID, filePath: filePath, line: line, column: column)
+        }
     }
 }
 
@@ -760,8 +766,22 @@ public struct SnapshotAssertionOptions: Sendable {
     line: UInt = #line,
     column: UInt = #column
 ) async -> String? {
-    let name = SnapshotName(name)
-    let caller = SnapshotCaller(fileID: fileID, filePath: filePath, testName: testName, line: line, column: column)
+    await verifySnapshotAsync(
+        of: try value(),
+        as: snapshotting,
+        naming: SnapshotName(name),
+        options: options,
+        caller: SnapshotCaller(fileID: fileID, filePath: filePath, testName: testName, line: line, column: column)
+    )
+}
+
+@MainActor private func verifySnapshotAsync<Value>(
+    of value: @autoclosure () throws -> Value,
+    as snapshotting: Snapshotting<Value, some Any>,
+    naming name: SnapshotName,
+    options: SnapshotAssertionOptions,
+    caller: SnapshotCaller
+) async -> String? {
     do {
         let assertion = try SnapshotAssertion(naming: name, snapshotting: snapshotting, options: options, caller: caller)
         return await withSnapshotTesting(record: assertion.record, diffTool: options.diffTool) {
@@ -937,6 +957,20 @@ public struct SnapshotAssertionOptions: Sendable {
         }
     }
 
+    let hasReference = fileManager.fileExists(atPath: snapshotFileUrl.path)
+    if !hasReference, let recordingProblem = reference.recordingProblem {
+        try recordSnapshot(writeToDisk: false)
+        if explicitArtifactsDirectory != nil {
+            _ = try recordArtifact()
+        }
+
+        return """
+        No reference was found on disk: \(snapshotFileUrl.path)
+
+        The new snapshot was not recorded. \(recordingProblem)
+        """
+    }
+
     if record == .all {
         try recordSnapshot(writeToDisk: true)
 
@@ -949,7 +983,7 @@ public struct SnapshotAssertionOptions: Sendable {
         """
     }
 
-    guard fileManager.fileExists(atPath: snapshotFileUrl.path) else {
+    guard hasReference else {
         return try recordMissingSnapshot()
     }
 

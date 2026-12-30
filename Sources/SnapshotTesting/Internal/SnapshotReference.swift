@@ -12,6 +12,8 @@ struct SnapshotCaller {
     let testName: String
     let line: UInt
     let column: UInt
+    /// The position of the snapshot among those of one assertion with several strategies.
+    var index = 0
 
     #if canImport(Testing)
         var sourceLocation: SourceLocation {
@@ -64,8 +66,10 @@ struct SnapshotReference {
     let name: SnapshotName
     /// The test name as it appears in the file name.
     let testName: String
-    /// Advice for a failure, if other snapshots use this reference.
+    /// Advice for a failure, if other snapshots use this reference or could take its number.
     let hint: String?
+    /// Why a missing reference must not be recorded, if the snapshot may need another one next time.
+    let recordingProblem: String?
 
     /// Finds the reference of the next snapshot, and claims it for this snapshot.
     ///
@@ -90,6 +94,7 @@ struct SnapshotReference {
         let testName = sanitizePathComponent(caller.testName)
         let claimedName: SnapshotClaim.Name
         let components: [String]
+        var recordingProblem: String?
         switch name {
             case let .named(name):
                 claimedName = .named(name)
@@ -100,9 +105,12 @@ struct SnapshotReference {
             case .unnamed:
                 switch SnapshotTestingConfiguration.current?.snapshotNaming ?? .numbered {
                     case .numbered:
-                        let number = counter.next(for: directory.appendingPathComponent(testName).absoluteString)
+                        let number = counter.next(for: .unnamed(directory: directory.path, testName: testName))
                         claimedName = .unnamed(number: number)
                         components = ["\(number)"]
+                        recordingProblem = problemWithRecording(
+                            number: number, directory: directory.path, testName: testName, caller: caller
+                        )
                     case .testName:
                         claimedName = .unnamed(number: nil)
                         components = []
@@ -115,11 +123,12 @@ struct SnapshotReference {
         if let pathExtension {
             url = url.appendingPathExtension(pathExtension)
         }
-        if claimedName == .unnamed(number: nil), counter.next(for: "unnumbered:\(url.absoluteString)") > 1 {
+        if claimedName == .unnamed(number: nil), counter.next(for: .unnumbered(path: url.path)) > 1 {
             throw SnapshotError(
                 """
                 Multiple unnamed snapshots would use the same reference: \(url.path)
-                Name additional snapshots with 'named:' or use snapshot naming '.numbered'.
+                Name additional snapshots with 'named:' or use snapshot naming '.numbered'.\
+                \(isMissingTrait ? "\nIf the test is repeated, add the '.snapshots' trait to it or to its suite." : "")
                 """
             )
         }
@@ -134,7 +143,8 @@ struct SnapshotReference {
                 The test '\($0)' uses the same reference. If the snapshots should differ, name them with \
                 'named:', or rename a test.
                 """
-            }
+            },
+            recordingProblem: recordingProblem
         )
     }
 
@@ -244,26 +254,121 @@ private var currentTestID: String? {
     #endif
 }
 
-/// Advice for unnamed snapshots of a parameterized test, which share their references.
-private var parameterizedTestHint: String? {
-    isParameterizedTest
-        ? "Every argument of this parameterized test uses the same name. Name each snapshot with 'named:'."
-        : nil
-}
-
 private var counter: File.Counter {
     #if canImport(Testing)
         if Test.current != nil {
-            File.counter
-        } else {
-            _counter
+            return File.counter ?? unscopedCounter
         }
-    #else
-        _counter
     #endif
+    return _counter
 }
 
 private let _counter = File.Counter()
+
+// MARK: - Swift Testing without the trait
+
+// NB: Swift Testing doesn't say when a test starts, which repetition is running, or which argument a
+//     test case has. Only the trait's scope does, and it can't be applied from an assertion. Without
+//     it, numbers are counted until the process ends. They are only right if every run takes the same
+//     snapshots in the same order, so a reference that exists is always used, but a new one is only
+//     recorded if nothing suggests another order.
+
+private let unscopedCounter = File.Counter()
+
+/// Whether this is a Swift Testing test without the `.snapshots` trait.
+private var isMissingTrait: Bool {
+    isSwiftTesting && File.counter == nil
+}
+
+/// Whether the arguments of a parameterized test surely run in their order.
+///
+/// Swift Testing tells a test only about its own `.serialized` trait, not about the one of its suite.
+private var isSerializedTest: Bool {
+    #if canImport(Testing)
+        Test.current?.traits.contains { $0 is ParallelizationTrait } == true
+    #else
+        false
+    #endif
+}
+
+/// Whether `swift test` was asked to repeat the tests. Xcode doesn't tell.
+private let isRepetitionRequested = CommandLine.arguments.contains {
+    $0.hasPrefix("--repetitions") || $0.hasPrefix("--maximum-repetitions")
+}
+
+/// Advice for unnamed snapshots of a parameterized test, whose arguments can get each other's reference.
+private var parameterizedTestHint: String? {
+    guard isParameterizedTest else {
+        return nil
+    }
+    guard isMissingTrait else {
+        return "Every argument of this parameterized test uses the same name. Name each snapshot with 'named:'."
+    }
+    return isSerializedTest ? nil : """
+    The arguments of a parameterized test can run in any order, so this unnamed snapshot can get the \
+    number of another argument. Name each snapshot after its argument with 'named:'. If every argument has \
+    the same snapshot, add the '.snapshots' trait to the test or to its suite instead, so that they share \
+    one reference. If the arguments must run in their order, add the '.serialized' trait to the test itself.
+    """
+}
+
+/// Explains why the number of an unnamed snapshot may differ in the next run, if it may.
+private func problemWithRecording(
+    number: Int,
+    directory: String,
+    testName: String,
+    caller: SnapshotCaller
+) -> String? {
+    guard isMissingTrait else {
+        return nil
+    }
+    let isReachedAgain = counter.next(
+        for: .assertion(
+            file: "\(caller.filePath)",
+            line: caller.line,
+            column: caller.column,
+            index: caller.index,
+            testName: testName,
+            test: currentTestID
+        )
+    ) > 1
+    let numberInTest = counter.next(for: .unnamedInTest(directory: directory, testName: testName, test: currentTestID))
+    if let parameterizedTestHint {
+        return parameterizedTestHint
+    }
+    // NB: The arguments of a serialized test reach its assertions again, too.
+    let isRepeated = isReachedAgain && (!isParameterizedTest || isRepetitionRequested)
+    if isRepeated {
+        _ = counter.next(for: .repeated(directory: directory, testName: testName))
+    }
+    let isOwnName = isNameOfCurrentTest(testName)
+    if isOwnName, numberInTest != number {
+        return """
+        Another test with the name '\(testName)' took unnamed snapshots in this run, so their numbers depend on \
+        which of the tests run. Name the snapshots with 'named:', or rename a test.
+        """
+    }
+    // NB: The repetitions of one test also take the numbers of the others that share a name.
+    if isRepeated || !isOwnName && counter.hasCounted(.repeated(directory: directory, testName: testName)) {
+        return """
+        A test took this snapshot, or one that shares its numbers, more than once in this run. Without the \
+        '.snapshots' trait, a repeated test can't be told apart from a new snapshot in a loop. Add the trait \
+        to the test or to its suite, for example '@Test(.snapshots)', or name the snapshot with 'named:'. If \
+        a helper of your own takes the snapshot, let it pass on 'fileID', 'file', 'testName', 'line' and \
+        'column'.
+        """
+    }
+    return nil
+}
+
+/// Whether a snapshot carries the name of its test, and not one that a helper or another test shares.
+private func isNameOfCurrentTest(_ testName: String) -> Bool {
+    #if canImport(Testing)
+        Test.current.map { sanitizePathComponent($0.name) } == testName
+    #else
+        false
+    #endif
+}
 
 /// We need to clean counter between tests executions in order to support test-iterations.
 private class CleanCounterBetweenTestCases: NSObject, XCTestObservation {
@@ -283,19 +388,39 @@ private class CleanCounterBetweenTestCases: NSObject, XCTestObservation {
 }
 
 enum File {
-    @TaskLocal static var counter = Counter()
+    /// Numbers the unnamed snapshots of one test case, in the scope of the `.snapshots` trait.
+    @TaskLocal static var counter: Counter?
 
     final class Counter: @unchecked Sendable {
-        private var counts: [String: Int] = [:]
+        fileprivate enum Key: Hashable {
+            /// The unnamed snapshots that share a test name.
+            case unnamed(directory: String, testName: String)
+            /// Those of them that one test took.
+            case unnamedInTest(directory: String, testName: String, test: String?)
+            /// The unnamed snapshots that use a reference without a number.
+            case unnumbered(path: String)
+            /// Those of them that a test took again with the same assertion.
+            case repeated(directory: String, testName: String)
+            /// The snapshots that one test took with an assertion.
+            case assertion(file: String, line: UInt, column: UInt, index: Int, testName: String, test: String?)
+        }
+
+        private var counts: [Key: Int] = [:]
         private let lock = NSLock()
 
         init() {}
 
-        func next(for key: String) -> Int {
+        fileprivate func next(for key: Key) -> Int {
             lock.lock()
             defer { lock.unlock() }
             counts[key, default: 0] += 1
             return counts[key, default: 0]
+        }
+
+        fileprivate func hasCounted(_ key: Key) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return counts[key] != nil
         }
 
         func reset() {

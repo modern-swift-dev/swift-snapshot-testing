@@ -78,6 +78,50 @@ class FeatureTests: XCTestCase {
 
 This will override the `diffTool` and `record` properties for each test function.
 
+### Unnamed snapshots
+
+A snapshot without a name gets a number, in the order in which its test takes them. XCTest tests start
+at 1 whenever they run. Swift Testing tells a library when a test starts only through a trait, so the
+``Testing/Trait/snapshots`` trait decides how unnamed snapshots behave there:
+
+| Test | With the trait | Without the trait |
+| --- | --- | --- |
+| Runs once | Numbers start at 1 | Numbers start at 1 |
+| Is repeated | Numbers start at 1 in every repetition | Numbers go on, so repetitions fail |
+| Takes snapshots in a loop | Every snapshot gets a number | The same, but new references aren't recorded |
+| Is parameterized | Every argument uses the same references | Numbers go on, so new references aren't recorded |
+| Is parameterized, with its own `.serialized` trait | Every argument uses the same references | Every argument gets a number |
+| Has the same name as another test in the file | Both use the same references | Numbers go on, so new references aren't recorded for the second test |
+
+A snapshot is always compared with the reference of its number if there is one. Without the trait, a
+missing reference is recorded only if nothing suggests that the snapshot gets another number in the next
+run. Otherwise the assertion fails, and its message names the fix. A repeated test looks the same as a
+snapshot in a loop there, so neither records new references. The arguments of a parameterized test run in
+any order, unless they are serialized. A library only sees the `.serialized` trait of the test itself, not
+the one of its suite. When Xcode repeats a test with that trait, the numbers of the repetitions are
+recorded, because nothing tells them apart from new arguments.
+
+Add the trait to the suites that take snapshots, and name the snapshots of a parameterized test after
+their argument:
+
+```swift
+@Suite(.snapshots)
+struct ProfileTests {
+  @Test(arguments: Theme.allCases) func profile(theme: Theme) {
+    assertSnapshot(of: ProfileView(theme: theme), as: .image, named: theme.rawValue)
+  }
+}
+```
+
+Two suites in one file can have a test of the same name. Rename a test or name its snapshots if they
+differ.
+
+A detached task has no access to the test that started it. Name the snapshots that it takes.
+
+A helper of your own that takes snapshots should pass on `fileID`, `file`, `testName`, `line` and
+`column`. Otherwise two calls of the helper look like one repeated assertion, and all tests that call it
+share one numbering.
+
 ### UI Testing
 
 Xcode's UI testing tools are currently incompatible with Swift Testing. Simply adding

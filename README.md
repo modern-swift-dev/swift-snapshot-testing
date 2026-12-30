@@ -69,8 +69,15 @@ class FeatureTests: XCTestCase {
 }
 ```
 
-Name each snapshot in a parameterized Swift Testing test. Otherwise every argument is compared with
-the same reference:
+Unnamed snapshots are numbered in the order in which a test takes them. In Swift Testing, add the
+`.snapshots` trait to a suite or test to number them from 1 again whenever a test runs. A test that is
+repeated, for example with `swift test --maximum-repetitions 3`, needs the trait: without it, the
+repetitions of an unnamed snapshot fail and nothing is recorded for them. The same goes for new unnamed
+snapshots in a loop.
+
+Name each snapshot in a parameterized Swift Testing test. Without the trait, its arguments can take the
+numbers of unnamed snapshots in any order, so new references aren't recorded unless the test itself is
+`.serialized`. With the trait, every argument is compared with the same reference:
 
 ```swift
 @Test(arguments: Theme.allCases) func profile(theme: Theme) {
