@@ -221,7 +221,8 @@
             var body: some SwiftUI.View {
                 switch layout {
                     case let .fixed(width, height):
-                        content.frame(width: width, height: height)
+                        // NB: A modifier applies to each root view, so combine them first.
+                        VStack { content }.frame(width: width, height: height)
                     case .sizeThatFits:
                         content
                 }
@@ -287,7 +288,8 @@
             var body: some SwiftUI.View {
                 switch layout {
                     case let .fixed(width, height):
-                        content.frame(width: width, height: height)
+                        // NB: A modifier applies to each root view, so combine them first.
+                        VStack { content }.frame(width: width, height: height)
                     case .sizeThatFits:
                         content
                 }

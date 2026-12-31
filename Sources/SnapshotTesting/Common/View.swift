@@ -1129,7 +1129,12 @@
                     config: .init(safeArea: config.safeArea, size: config.size ?? size, traits: traits),
                     viewController: viewController
                 )
-                dispose = addViewController(traits: traits, viewController: viewController, to: window)
+                dispose = addViewController(
+                    traits: traits,
+                    viewController: viewController,
+                    to: window,
+                    safeArea: window.safeAreaInsets
+                )
             }
 
             if size.width == 0 || size.height == 0 {
@@ -1445,11 +1450,11 @@
             let originalRootViewController = window.rootViewController
             let rootViewController = RootViewController()
             rootViewController.view.backgroundColor = .clear
-            rootViewController.view.frame = window.frame
+            rootViewController.view.frame = window.bounds
             rootViewController.view.translatesAutoresizingMaskIntoConstraints =
                 viewController.view.translatesAutoresizingMaskIntoConstraints
             rootViewController.preferredContentSize = rootViewController.view.frame.size
-            viewController.view.frame = rootViewController.view.frame
+            viewController.view.frame = window.bounds
             rootViewController.view.addSubview(viewController.view)
             if viewController.view.translatesAutoresizingMaskIntoConstraints {
                 viewController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -1465,13 +1470,14 @@
 
             window.rootViewController = rootViewController
             if let safeArea {
-                // NB: Offset the window's safe area, which belongs to the host device, to the requested one.
-                let windowSafeArea = window.safeAreaInsets
+                // NB: In a host app, views get the device's safe area, even in a window that overrides
+                //     `safeAreaInsets`. Offset what the view gets to the requested safe area.
+                let hostSafeArea = rootViewController.view.safeAreaInsets
                 rootViewController.additionalSafeAreaInsets = UIEdgeInsets(
-                    top: safeArea.top - windowSafeArea.top,
-                    left: safeArea.left - windowSafeArea.left,
-                    bottom: safeArea.bottom - windowSafeArea.bottom,
-                    right: safeArea.right - windowSafeArea.right
+                    top: safeArea.top - hostSafeArea.top,
+                    left: safeArea.left - hostSafeArea.left,
+                    bottom: safeArea.bottom - hostSafeArea.bottom,
+                    right: safeArea.right - hostSafeArea.right
                 )
             }
 
@@ -1534,6 +1540,10 @@
                         self.frame.size.height -= self.config.safeArea.top
                         self.config.safeArea.top = 0
                     }
+                }
+                // NB: UIKit rotates a window with the size of the rotated screen, unless it is somewhere else.
+                if frame.size == CGSize(width: screen.bounds.height, height: screen.bounds.width) {
+                    frame.origin.x = 1
                 }
                 self.isHidden = false
             }
