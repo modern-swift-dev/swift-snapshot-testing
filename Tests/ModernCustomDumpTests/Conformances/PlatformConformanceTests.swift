@@ -20,23 +20,25 @@ import Testing
 
 /// Types that were missing or incomplete on some platforms.
 struct PlatformConformanceTests {
-    @Test func `a request shows what it sends`() throws {
-        let url = try #require(URL(string: "https://example.com/users"))
-        let request = NSMutableURLRequest(url: url)
-        request.httpMethod = "DELETE"
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = Data("{}".utf8)
-        request.networkServiceType = .background
+    #if canImport(ObjectiveC) || FoundationNetworking && canImport(FoundationNetworking)
+        @Test func `a request shows what it sends`() throws {
+            let url = try #require(URL(string: "https://example.com/users"))
+            let request = NSMutableURLRequest(url: url)
+            request.httpMethod = "DELETE"
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.httpBody = Data("{}".utf8)
+            request.networkServiceType = .background
 
-        let dump = String(customDumping: request as NSURLRequest)
-        #expect(dump.hasPrefix("URLRequest(\n"))
-        #expect(dump.contains("\n  url: URL(https://example.com/users),\n"))
-        #expect(dump.contains("\n  httpMethod: \"DELETE\",\n"))
-        #expect(dump.contains("\n  allHTTPHeaderFields: [\n    \"Accept\": \"application/json\"\n  ],\n"))
-        #expect(dump.contains("\n  httpBody: Data(2 bytes, 0x7b7d),\n"))
-        #expect(dump.contains("\n  networkServiceType: URLRequest.NetworkServiceType.background,\n"))
-        #expect(diff(request, NSURLRequest(url: url)) != nil)
-    }
+            let dump = String(customDumping: request as NSURLRequest)
+            #expect(dump.hasPrefix("URLRequest(\n"))
+            #expect(dump.contains("\n  url: URL(https://example.com/users),\n"))
+            #expect(dump.contains("\n  httpMethod: \"DELETE\",\n"))
+            #expect(dump.contains("\n  allHTTPHeaderFields: [\n    \"Accept\": \"application/json\"\n  ],\n"))
+            #expect(dump.contains("\n  httpBody: Data(2 bytes, 0x7b7d),\n"))
+            #expect(dump.contains("\n  networkServiceType: URLRequest.NetworkServiceType.background,\n"))
+            #expect(diff(request, NSURLRequest(url: url)) != nil)
+        }
+    #endif
 
     @Test func `an attributed string shows its characters`() {
         var string = AttributedString("Hello, ")
