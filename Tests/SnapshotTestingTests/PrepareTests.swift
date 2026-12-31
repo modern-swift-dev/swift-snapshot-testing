@@ -6,6 +6,7 @@
 
     #if os(macOS)
         import AppKit
+        import OSLog
     #elseif os(iOS) || os(tvOS) || os(watchOS)
         import UIKit
     #endif
@@ -159,6 +160,30 @@
                 XCTAssertEqual(state.callCount, 1)
                 XCTAssertEqual(image.size, CGSize(width: 10, height: 10))
             }
+
+            func testMacSwiftUIPrepareRunsOutsideViewUpdate() async throws {
+                let start = Date()
+                let model = PrepareModel()
+                let image = await snapshot(
+                    PrepareModelView(model: model),
+                    as: .image(
+                        layout: .fixed(width: 10, height: 10),
+                        prepare: {
+                            XCTAssertTrue(model.didRenderView)
+                            model.color = .red
+                        }
+                    )
+                )
+
+                let expected = await snapshot(SwiftUI.Color.red, as: .image(layout: .fixed(width: 10, height: 10)))
+                XCTAssertNil(Diffing<NSImage>.image.diffV2(expected, image))
+
+                let log = try OSLogStore(scope: .currentProcessIdentifier)
+                let warnings = try log.getEntries(at: log.position(date: start))
+                    .map(\.composedMessage)
+                    .filter { $0.contains("within view updates") }
+                XCTAssertEqual(warnings, [])
+            }
         #endif
 
         private func snapshot<Value, Format>(
@@ -181,6 +206,22 @@
         var didObserveLayout = false
         var didObserveSettling = false
     }
+
+    #if os(macOS)
+        @MainActor private final class PrepareModel: ObservableObject {
+            @Published var color = SwiftUI.Color.blue
+            var didRenderView = false
+        }
+
+        private struct PrepareModelView: SwiftUI.View {
+            @ObservedObject var model: PrepareModel
+
+            var body: some SwiftUI.View {
+                model.didRenderView = true
+                return model.color
+            }
+        }
+    #endif
 
     @MainActor private final class SnapshotEnvironmentState {
         var calendar: Calendar?

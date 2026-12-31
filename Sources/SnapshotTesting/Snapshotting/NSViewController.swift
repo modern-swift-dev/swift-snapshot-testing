@@ -10,6 +10,11 @@
 
         /// A snapshot strategy for comparing view controller views based on pixel equality.
         ///
+        /// The appearance methods of the view controller, such as `viewWillAppear()`, are not called. If the
+        /// content of the view depends on one, call it in the test before the assertion.
+        ///
+        /// Set the appearance of the view, because it otherwise uses the Light or Dark Mode of the Mac.
+        ///
         /// - Parameters:
         ///   - options: The image comparison options.
         ///   - size: A view size override.

@@ -11,7 +11,7 @@
         ///
         /// - Parameters:
         ///   - options: The image comparison options.
-        ///   - scale: The scale to use when loading the reference image from disk.
+        ///   - scale: The number of pixels per point of the image.
         static func image(
             options: ImageSnapshotOptions = .init(), scale: CGFloat = 1
         ) -> Snapshotting {
@@ -40,12 +40,12 @@
     }
 
     @available(iOS 11.0, tvOS 11.0, *) @MainActor public extension Snapshotting where Value == UIBezierPath, Format == String {
-        /// A snapshot strategy for comparing bezier paths based on pixel equality.
+        /// A snapshot strategy for comparing bezier paths based on element descriptions.
         static var elementsDescription: Snapshotting {
             Snapshotting<CGPath, String>.elementsDescription.pullback { path in path.cgPath }
         }
 
-        /// A snapshot strategy for comparing bezier paths based on pixel equality.
+        /// A snapshot strategy for comparing bezier paths based on element descriptions.
         ///
         /// - Parameter numberFormatter: The number formatter used for formatting points.
         static func elementsDescription(numberFormatter: NumberFormatter) -> Snapshotting {

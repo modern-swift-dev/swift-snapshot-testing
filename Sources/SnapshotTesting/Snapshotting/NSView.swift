@@ -13,6 +13,15 @@
         /// > Note: Snapshots must be compared on the same OS as the device that originally took the
         /// > reference to avoid discrepancies between images.
         ///
+        /// A view without an appearance uses the Light or Dark Mode of the Mac, so its reference only matches
+        /// in that mode. Set the appearance in the test:
+        ///
+        /// <!-- sample: macOS -->
+        /// ```swift
+        /// view.appearance = NSAppearance(named: .aqua)
+        /// assertSnapshot(of: view, as: .image)
+        /// ```
+        ///
         /// - Parameters:
         ///   - options: The image comparison options.
         ///   - size: A view size override.

@@ -384,12 +384,37 @@ Swift 6.4. Apple platforms require iOS 17, macOS 13, tvOS 17, or watchOS 10 or l
 tests Linux. Android is not tested.
 
 On watchOS, image snapshots support `UIImage` values and SwiftUI views rendered by `ImageRenderer`.
-Pixel precision is supported, but perceptual precision is not. `ImageRenderer` may use placeholders
-for views backed by native platform frameworks.
+Pixel precision is supported, but perceptual precision is not.
 
 On macOS 13 and later, SwiftUI views support `.image` snapshots rendered at a fixed 2x scale.
 The default `sizeThatFits` layout uses the view's ideal size, while `fixed` centers it in the
 requested point size. Compare snapshots on the same OS version to avoid system-rendering differences.
+
+## Limits
+
+Apple's frameworks set these limits on image snapshots:
+
+- **SwiftUI views on macOS and watchOS** are drawn by `ImageRenderer`, which leaves a `ScrollView` empty
+  and draws a yellow placeholder for views like `List`, `TextField`, `TabView`, and wrapped AppKit views.
+  Different content then gives the same image. On watchOS 27, a `NavigationStack` even crashes the tests.
+  Snapshot the content of these views instead. On macOS, you can also snapshot an `NSHostingView`:
+
+  <!-- sample: macOS -->
+  ```swift
+  let view = NSHostingView(rootView: MyView())
+  view.frame = CGRect(x: 0, y: 0, width: 320, height: 480)
+  view.appearance = NSAppearance(named: .aqua)
+  assertSnapshot(of: view, as: .image)
+  ```
+
+  A `List` also needs a window: make the hosting view the `contentView` of an `NSWindow`, and set the
+  content size of the window before you take the snapshot. You don't have to show the window.
+- **AppKit views follow the Mac's Light or Dark Mode**, so a reference only matches in one of them. Set the
+  `appearance` of the view, as above. SwiftUI views on macOS don't follow it.
+- **`.preferredColorScheme` has no effect.** Use `.environment(\.colorScheme, .dark)`, or on iOS and tvOS
+  `traits: UITraitCollection(userInterfaceStyle: .dark)`.
+- **`NSViewController` appearance methods**, such as `viewWillAppear()`, are not called. If the content
+  depends on one, call it in the test before the assertion.
 
 ## Installation
 

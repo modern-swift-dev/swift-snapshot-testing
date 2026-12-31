@@ -21,7 +21,8 @@
         ///
         /// - Parameters:
         ///   - options: The image comparison options.
-        ///   - drawingMode: The drawing mode.
+        ///   - drawingMode: Whether to fill the path, stroke it, or both, and which rule decides what is
+        ///     inside. Strokes are 1 point wide.
         static func image(
             options: ImageSnapshotOptions = .init(),
             drawingMode: CGPathDrawingMode = .eoFill
@@ -76,6 +77,9 @@
         ///
         /// - Parameters:
         ///   - options: The image comparison options.
+        ///   - scale: The number of pixels per point of the image.
+        ///   - drawingMode: Whether to fill the path, stroke it, or both, and which rule decides what is
+        ///     inside. Strokes are 1 point wide.
         static func image(
             options: ImageSnapshotOptions = .init(), scale: CGFloat = 1,
             drawingMode: CGPathDrawingMode = .eoFill

@@ -38,6 +38,9 @@
             /// Framework and package test targets do not have a host application and must leave
             /// `drawHierarchyInKeyWindow` set to `false`.
             ///
+            /// `.preferredColorScheme` has no effect. Use `.environment(\.colorScheme, .dark)` or
+            /// `traits: UITraitCollection(userInterfaceStyle: .dark)` instead.
+            ///
             /// - Parameters:
             ///   - drawHierarchyInKeyWindow: Render in a window of the host application, which includes
             ///     `UIAppearance` and `UIVisualEffect`s. The window covers the application while the
@@ -162,6 +165,26 @@
             /// Views render at a deterministic 2x scale. Compare snapshots on the same OS version to avoid
             /// differences in system rendering.
             ///
+            /// `ImageRenderer` leaves a `ScrollView` empty, and draws a yellow placeholder for views that
+            /// AppKit draws, such as `List`, `TextField`, `TextEditor`, `TabView`, `ProgressView`, and your
+            /// own `NSViewRepresentable`s. Different content then gives the same image. Snapshot an
+            /// `NSHostingView` instead:
+            ///
+            /// <!-- sample: macOS -->
+            /// ```swift
+            /// let view = NSHostingView(rootView: MyView())
+            /// view.frame = CGRect(x: 0, y: 0, width: 320, height: 480)
+            /// view.appearance = NSAppearance(named: .aqua)
+            /// assertSnapshot(of: view, as: .image)
+            /// ```
+            ///
+            /// A `List` also needs a window: make the hosting view the `contentView` of an `NSWindow`, and
+            /// set the content size of the window before you take the snapshot. You don't have to show the
+            /// window. You can also snapshot the rows of the list.
+            ///
+            /// Views are drawn in light mode, whatever the setting of the Mac. `.preferredColorScheme` has
+            /// no effect. Use `.environment(\.colorScheme, .dark)` instead.
+            ///
             /// - Parameters:
             ///   - options: The image comparison options.
             ///   - layout: A view layout override. `sizeThatFits` uses the view's ideal size, while `fixed`
@@ -184,9 +207,9 @@
                     )
                     renderer.scale = 2
                     if let prepare {
-                        renderer.render { _, _ in
-                            prepare()
-                        }
+                        // NB: The closure of `render` runs while SwiftUI updates the view, when models must not change.
+                        renderer.render { _, _ in }
+                        prepare()
                     }
                     guard let image = renderer.nsImage else {
                         throw SnapshotError("Could not render SwiftUI view as an image. Make sure that its size is not zero.")
@@ -243,8 +266,15 @@
 
             /// A snapshot strategy for comparing SwiftUI views rendered with `ImageRenderer`.
             ///
-            /// `ImageRenderer` renders SwiftUI-native content. Views backed by native platform frameworks
-            /// may render placeholders. Perceptual precision is unavailable on watchOS.
+            /// Perceptual precision is unavailable on watchOS.
+            ///
+            /// `ImageRenderer` leaves a `ScrollView` empty, and draws a yellow placeholder for views such as
+            /// `List`, `Form`, `TextField`, `Toggle`, `Slider`, and `TabView`. Different content then gives
+            /// the same image. On watchOS 27, a `NavigationStack` crashes the tests. Snapshot the content of
+            /// these views instead.
+            ///
+            /// Views are drawn in light mode, although watchOS is always dark. `.preferredColorScheme` has no
+            /// effect. Use `.environment(\.colorScheme, .dark)` instead.
             ///
             /// - Parameters:
             ///   - options: The image comparison options.

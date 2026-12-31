@@ -641,6 +641,8 @@ final class SnapshotTestingTests: BaseTestCase {
     func testNSView() async {
         #if os(macOS)
             let button = NSButton()
+            // NB: Views without an appearance use the one of the Mac.
+            button.appearance = NSAppearance(named: .darkAqua)
             button.bezelStyle = .rounded
             button.title = "Push Me"
             button.sizeToFit()
@@ -654,6 +656,7 @@ final class SnapshotTestingTests: BaseTestCase {
     func testNSViewWithLayer() async {
         #if os(macOS)
             let view = NSView()
+            view.appearance = NSAppearance(named: .darkAqua)
             view.frame = CGRect(x: 0.0, y: 0.0, width: 10.0, height: 10.0)
             view.wantsLayer = true
             view.layer?.backgroundColor = NSColor.green.cgColor
@@ -687,6 +690,7 @@ final class SnapshotTestingTests: BaseTestCase {
                 let label = NSTextField()
                 label.frame = CGRect(origin: .zero, size: CGSize(width: 37, height: 16))
                 label.backgroundColor = .white
+                label.appearance = NSAppearance(named: .darkAqua)
                 label.isBezeled = false
                 label.isEditable = false
             #endif
