@@ -446,7 +446,7 @@ If you want to use SnapshotTesting in any other project that uses
 dependencies: [
   .package(
     url: "https://github.com/modern-swift-dev/swift-snapshot-testing",
-    from: "3.2.0"
+    from: "4.0.0"
   ),
 ]
 ```
