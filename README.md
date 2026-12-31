@@ -14,7 +14,7 @@ Add the package, and add `SnapshotTesting` to your **test** target:
 dependencies: [
     .package(
         url: "https://github.com/modern-swift-dev/swift-snapshot-testing",
-        from: "4.0.0"
+        from: "4.0.1"
     )
 ],
 targets: [
