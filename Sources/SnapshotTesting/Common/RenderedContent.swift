@@ -38,21 +38,34 @@
                 // NB: The page is in a private subview. Subviews that the user adds come after it.
                 let page = (view as? WKWebView)?.subviews.first
                 view.addSubview(imageView, positioned: page == nil ? .below : .above, relativeTo: page)
-                return { imageView.removeFromSuperview() }
+                page?.isHidden = true
+                return {
+                    page?.isHidden = false
+                    imageView.removeFromSuperview()
+                }
             }
         #else
             private func insert() -> @MainActor () -> Void {
                 let imageLayer = CALayer()
                 imageLayer.contents = image.cgImage
                 imageLayer.frame = view.bounds
-                var showEffects: @MainActor () -> Void = {}
+                // NB: The key window also draws what the view shows itself, which the image replaces.
+                let contentsRect = view.layer.contentsRect
+                var showPage: @MainActor () -> Void = {}
+                let sceneView = view as? SCNView
+                let backgroundColor = sceneView?.backgroundColor
                 withoutImplicitAnimations {
+                    // NB: A scene view draws its background color together with the scene.
+                    imageLayer.backgroundColor = backgroundColor?.cgColor
+                    sceneView?.backgroundColor = .clear
                     #if os(iOS)
                         if let scrollView = (view as? WKWebView)?.scrollView {
                             // NB: The page is in a private subview. Subviews that the user adds come after it.
                             let page = scrollView.subviews.first { $0.className == "WKContentView" }
                             imageLayer.frame = scrollView.bounds
                             scrollView.layer.insertSublayer(imageLayer, above: page?.layer)
+                            page?.layer.opacity = 0
+                            showPage = { page?.layer.opacity = 1 }
                             if #available(iOS 26.0, *) {
                                 // NB: Core Animation draws these effects where they aren't visible on screen.
                                 let effects = [
@@ -60,17 +73,23 @@
                                     scrollView.bottomEdgeEffect, scrollView.rightEdgeEffect
                                 ].filter { !$0.isHidden }
                                 effects.forEach { $0.isHidden = true }
-                                showEffects = { effects.forEach { $0.isHidden = false } }
+                                showPage = {
+                                    page?.layer.opacity = 1
+                                    effects.forEach { $0.isHidden = false }
+                                }
                             }
                             return
                         }
                     #endif
+                    view.layer.contentsRect = .zero
                     view.layer.insertSublayer(imageLayer, at: 0)
                 }
                 return {
                     withoutImplicitAnimations {
+                        view.layer.contentsRect = contentsRect
+                        sceneView?.backgroundColor = backgroundColor
                         imageLayer.removeFromSuperlayer()
-                        showEffects()
+                        showPage()
                     }
                 }
             }
@@ -144,6 +163,16 @@
     }
 
     @MainActor private func viewsWithRenderedContent(in view: View) -> [View] {
+        #if os(macOS)
+            // NB: The `alphaValue` of an `SKView` is 0 when it allows transparency.
+            let alpha = view.layer.map { CGFloat($0.opacity) } ?? view.alphaValue
+        #else
+            let alpha = view.alpha
+        #endif
+        // NB: Nothing in a view that can't be seen needs an image, or has to load before the snapshot.
+        guard !view.isHidden, alpha > 0 else {
+            return []
+        }
         var isRendered = view is SCNView || view is SKView
         #if os(iOS) || os(macOS)
             isRendered = isRendered || view is WKWebView
@@ -175,11 +204,18 @@
 
     private extension SCNView {
         var renderedImage: Image {
+            // NB: Whether the image includes this color depends on whether the view was drawn before.
+            //     On macOS, it's enough to finish the change of the color.
             #if os(macOS)
                 let scale = layer?.contentsScale
                 layer?.contentsScale = imageScale
                 defer { layer?.contentsScale = scale ?? 1 }
+            #else
+                let viewBackgroundColor = backgroundColor
+                backgroundColor = .clear
+                defer { backgroundColor = viewBackgroundColor }
             #endif
+            SCNTransaction.flush()
             return snapshot()
         }
     }

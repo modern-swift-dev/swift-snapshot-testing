@@ -42,7 +42,10 @@
                 #if os(iOS) || os(macOS)
                     case .web:
                         let view = WKWebView(frame: frame)
-                        view.loadHTMLString("<body style='background: \(color.css)'>", baseURL: nil)
+                        // NB: WebKit paints a translucent background of the body twice in its images.
+                        view.loadHTMLString(
+                            "<div style='position: fixed; inset: 0; background: \(color.css)'>", baseURL: nil
+                        )
                         return view
                 #endif
             }
@@ -78,8 +81,12 @@
     /// Describes how two images differ, or returns `nil` if they look the same.
     ///
     /// WebKit, SceneKit and SpriteKit can round a color differently than Core Graphics.
-    @MainActor func visibleDifference(_ lhs: PlatformImage, _ rhs: PlatformImage) -> String? {
-        let options = ImageSnapshotOptions(precision: 1, perceptualPrecision: 0.97)
+    @MainActor func visibleDifference(
+        _ lhs: PlatformImage,
+        _ rhs: PlatformImage,
+        precision: Float = 1
+    ) -> String? {
+        let options = ImageSnapshotOptions(precision: precision, perceptualPrecision: 0.97)
         return Diffing<PlatformImage>.image(options: options).diffV2(lhs, rhs)?.0
     }
 
@@ -88,16 +95,29 @@
             var red: CGFloat = 0
             var green: CGFloat = 0
             var blue: CGFloat = 0
+            var alpha: CGFloat = 0
             #if os(macOS)
-                usingColorSpace(.sRGB)?.getRed(&red, green: &green, blue: &blue, alpha: nil)
+                usingColorSpace(.sRGB)?.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
             #else
-                getRed(&red, green: &green, blue: &blue, alpha: nil)
+                getRed(&red, green: &green, blue: &blue, alpha: &alpha)
             #endif
-            return "rgb(\(Int(red * 255)), \(Int(green * 255)), \(Int(blue * 255)))"
+            return "rgb(\(Int(red * 255)) \(Int(green * 255)) \(Int(blue * 255)) / \(alpha))"
         }
     }
 
     #if os(iOS) || os(macOS)
+        extension PlatformView {
+            /// Shows what is below the page of a web view.
+            func makeWebViewTransparent() {
+                #if os(macOS)
+                    setValue(false, forKey: "drawsBackground")
+                #else
+                    isOpaque = false
+                    backgroundColor = .clear
+                #endif
+            }
+        }
+
         /// Creates a web view whose page never finishes loading.
         @MainActor func neverLoadingWebView(frame: CGRect) -> WKWebView {
             let configuration = WKWebViewConfiguration()

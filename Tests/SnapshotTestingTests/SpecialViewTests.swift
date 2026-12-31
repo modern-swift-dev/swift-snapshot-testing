@@ -1,5 +1,6 @@
 #if os(iOS) || os(macOS) || os(tvOS)
     import Foundation
+    import SceneKit
     import SnapshotTesting
     import SpriteKit
     import SwiftUI
@@ -253,6 +254,184 @@
             timeout: TimeInterval = 5
         ) async -> String? {
             await verifySnapshotAsync(of: value, as: strategy, options: .init(record: .never, timeout: timeout))
+        }
+    }
+
+    extension BaseSuite.SpecialViewTests {
+        @Test func `background color of a SceneKit view is drawn`() async {
+            let view = SCNView(frame: square)
+            view.backgroundColor = .blue
+            view.scene = SCNScene()
+            let expected = await snapshot(ordinaryView(color: .blue, frame: square))
+
+            #expect(await visibleDifference(expected, snapshot(view)) == nil)
+            #expect(await visibleDifference(expected, snapshot(view)) == nil)
+        }
+
+        #if os(iOS) || os(macOS)
+            @Test(arguments: [false, true], [false, true])
+            func `translucent web page is drawn once`(isInWindow: Bool, isNested: Bool) async {
+                let view = SpecialView.web.make(color: PlatformColor.red.withAlphaComponent(0.5), frame: square)
+                view.makeWebViewTransparent()
+                let container = PlatformView(frame: square)
+                container.addSubview(view)
+                #if os(macOS)
+                    let window = NSWindow(contentRect: square, styleMask: [], backing: .buffered, defer: false)
+                    window.isReleasedWhenClosed = false
+                    if isInWindow {
+                        window.contentView?.addSubview(container)
+                        window.orderFront(nil)
+                    }
+                    defer { window.close() }
+                #else
+                    let window = UIWindow(frame: square)
+                    if isInWindow {
+                        window.addSubview(container)
+                        window.isHidden = false
+                    }
+                #endif
+
+                let expected = await snapshot(
+                    ordinaryView(color: PlatformColor.red.withAlphaComponent(0.5), frame: square)
+                )
+
+                #expect(await visibleDifference(expected, snapshot(isNested ? container : view)) == nil)
+            }
+        #endif
+
+        @Test(arguments: SpecialView.allCases, Appearance.allCases)
+        func `special view looks like an ordinary view`(kind: SpecialView, appearance: Appearance) async {
+            #if os(macOS)
+                // NB: The opacity of an `SKView` has no effect on macOS, on screen either.
+                guard kind != .sprite || (appearance != .transparent && appearance != .translucent) else {
+                    return
+                }
+            #endif
+            func container(with view: PlatformView) -> PlatformView {
+                let container = PlatformView(frame: CGRect(x: 0, y: 0, width: 180, height: 180))
+                // NB: The background shows what is transparent.
+                container.addSubview(ordinaryView(color: .green, frame: container.bounds))
+                let clip = PlatformView(frame: container.bounds)
+                clip.addSubview(view)
+                container.addSubview(clip)
+                appearance.apply(to: view, in: clip)
+                return container
+            }
+            let frame = CGRect(x: 30, y: 30, width: 120, height: 60)
+
+            let special = container(with: kind.make(color: .red, frame: frame))
+            let ordinary = container(with: ordinaryView(color: .red, frame: frame))
+
+            // NB: Core Animation smooths the edges of images and colors differently.
+            #expect(await visibleDifference(snapshot(ordinary), snapshot(special), precision: 0.99) == nil)
+        }
+
+        @Test func `views below a transparent sprite view are drawn`() async {
+            func container(with view: PlatformView) -> PlatformView {
+                let container = PlatformView(frame: square)
+                container.addSubview(ordinaryView(color: .green, frame: square))
+                container.addSubview(view)
+                return container
+            }
+            let sprite = CGRect(x: 5, y: 5, width: 10, height: 10)
+            let view = SKView(frame: square)
+            view.allowsTransparency = true
+            let scene = SKScene(size: square.size)
+            scene.backgroundColor = .clear
+            let node = SKSpriteNode(color: .red, size: sprite.size)
+            node.position = CGPoint(x: sprite.midX, y: sprite.midY)
+            scene.addChild(node)
+            view.presentScene(scene)
+
+            let expected = await snapshot(container(with: ordinaryView(color: .red, frame: sprite)))
+
+            #expect(await visibleDifference(expected, snapshot(container(with: view))) == nil)
+        }
+
+        #if os(iOS) || os(macOS)
+            @Test func `hidden web view doesn't have to load`() async {
+                let container = PlatformView(frame: square)
+                let webView = neverLoadingWebView(frame: square)
+                webView.isHidden = true
+                container.addSubview(webView)
+
+                let failure = await failure(of: container, as: .image, timeout: 1)
+
+                #expect(failure?.hasPrefix("Exceeded timeout") == false)
+            }
+        #endif
+    }
+
+    /// Changes to how a view is shown.
+    enum Appearance: CaseIterable {
+        case plain
+        case hidden
+        case insideHiddenView
+        case transparent
+        case translucent
+        case roundedCorners
+        case clippedBySuperview
+        case transformed
+        case withSubviews
+
+        @MainActor func apply(to view: PlatformView, in superview: PlatformView) {
+            switch self {
+                case .plain:
+                    break
+                case .hidden:
+                    view.isHidden = true
+                case .insideHiddenView:
+                    superview.isHidden = true
+                case .transparent:
+                    view.opacity = 0
+                case .translucent:
+                    view.opacity = 0.5
+                case .roundedCorners:
+                    view.clip(cornerRadius: 30)
+                case .clippedBySuperview:
+                    superview.frame = CGRect(x: 60, y: 30, width: 60, height: 60)
+                    superview.bounds.origin = superview.frame.origin
+                    superview.clip(cornerRadius: 30)
+                case .withSubviews:
+                    view.addSubview(ordinaryView(color: .blue, frame: CGRect(x: 15, y: 15, width: 60, height: 30)))
+                    let top = ordinaryView(color: .yellow, frame: CGRect(x: 45, y: 25, width: 60, height: 10))
+                    top.opacity = 0.5
+                    view.addSubview(top)
+                case .transformed:
+                    #if os(macOS)
+                        view.frameCenterRotation = 45
+                    #else
+                        view.transform = CGAffineTransform(rotationAngle: .pi / 4).scaledBy(x: 0.5, y: 1)
+                    #endif
+            }
+        }
+    }
+
+    private extension PlatformView {
+        var opacity: CGFloat {
+            get {
+                #if os(macOS)
+                    alphaValue
+                #else
+                    alpha
+                #endif
+            }
+            set {
+                #if os(macOS)
+                    alphaValue = newValue
+                #else
+                    alpha = newValue
+                #endif
+            }
+        }
+
+        func clip(cornerRadius: CGFloat) {
+            #if os(macOS)
+                wantsLayer = true
+            #endif
+            let layer: CALayer? = layer
+            layer?.cornerRadius = cornerRadius
+            layer?.masksToBounds = true
         }
     }
 

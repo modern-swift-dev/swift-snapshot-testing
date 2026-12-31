@@ -3,7 +3,7 @@ import SwiftUI
 import Testing
 import UIKit
 
-// NB: Extend the serialized suite so these tests never share the key window with other tests.
+// NB: Extend the serialized suite, so that no other test shows a window at the same time.
 extension KeyWindowSnapshotTests {
     @Test func `disabled animations capture final SwiftUI state`() async {
         let final = await capture(Color.red)
@@ -142,31 +142,13 @@ private final class FadeInViewController: UIViewController {
 @MainActor private func run<Value>(_ strategy: Snapshotting<Value, UIImage>, on value: Value) async -> UIImage {
     // NB: Strategies read the configuration when the snapshot starts, so start it here.
     let snapshot = strategy.snapshot(value)
-    return await withCheckedContinuation { continuation in
-        snapshot.run { continuation.resume(returning: $0) }
-    }
+    return await run(snapshot)
 }
 
 /// How red the center pixel is, from `0` (white or clear) to `255` (opaque red).
 @MainActor private func redness(of image: UIImage) -> Int {
-    guard let cgImage = image.cgImage else {
+    guard let pixel = centerPixel(of: image) else {
         return -1
-    }
-    var pixel = [UInt8](repeating: 0, count: 4)
-    pixel.withUnsafeMutableBytes { buffer in
-        let context = CGContext(
-            data: buffer.baseAddress,
-            width: 1,
-            height: 1,
-            bitsPerComponent: 8,
-            bytesPerRow: 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        )
-        context?.draw(
-            cgImage,
-            in: CGRect(x: -cgImage.width / 2, y: -cgImage.height / 2, width: cgImage.width, height: cgImage.height)
-        )
     }
     return Int(pixel[0]) - Int(pixel[1])
 }

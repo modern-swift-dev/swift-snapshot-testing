@@ -3,7 +3,7 @@ import SwiftUI
 import Testing
 import UIKit
 
-// NB: Extend the serialized suite so these tests never share the key window with other tests.
+// NB: Extend the serialized suite, so that no other test shows a window at the same time.
 extension KeyWindowSnapshotTests {
     @Test(arguments: [20, 60, 100, 200], [false, true])
     func `fixed layout gives the view its full size`(length: CGFloat, inKeyWindow: Bool) throws {

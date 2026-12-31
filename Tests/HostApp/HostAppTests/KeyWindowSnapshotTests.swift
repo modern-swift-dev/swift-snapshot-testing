@@ -258,13 +258,3 @@ private enum CaptureError: Error {
     }
     return nil
 }
-
-@MainActor private func allWindows() -> [UIWindow] {
-    UIApplication.shared.connectedScenes
-        .compactMap { $0 as? UIWindowScene }
-        .flatMap(\.windows)
-}
-
-@MainActor private func keyWindow() -> UIWindow? {
-    allWindows().first(where: \.isKeyWindow)
-}
