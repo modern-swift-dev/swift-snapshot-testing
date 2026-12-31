@@ -946,12 +946,20 @@
             if let owner = view.viewController, owner.isInHierarchy {
                 viewController = owner
             }
+            let isConstrained = view.superview != nil || !view.constraints.isEmpty
+            let isAlert = (view.viewController ?? viewController) is UIAlertController
             let restoreHierarchy = saveHierarchy(of: view, in: viewController)
-            let size = config.size ?? viewController.view.frame.size
+            let size = config.size ?? view.frame.size
+            let requestedSize = config.size.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil }
             view.frame.size = size
+            var sizeConstraints: SizeConstraints?
             if view != viewController.view {
                 viewController.view.bounds = view.bounds
                 viewController.view.addSubview(view)
+                // NB: Constraints would make UIKit ignore the frame in later snapshots without a size.
+                if let requestedSize, !view.translatesAutoresizingMaskIntoConstraints, isConstrained {
+                    sizeConstraints = SizeConstraints(view: view, size: requestedSize, isRequired: isAlert)
+                }
             }
             let traits = UITraitCollection.merging([config.traits, traits])
             // NB: Every snapshot has its own window, in the scene of the key window if there is one.
@@ -963,6 +971,15 @@
             if drawHierarchyInKeyWindow, let keyWindow = getKeyWindow() {
                 window.copyAppearance(of: keyWindow)
             }
+            if view == viewController.view, !view.translatesAutoresizingMaskIntoConstraints {
+                // NB: The window of some view controllers is smaller, to leave space for bars. An alert has
+                //     constraints of UIKit for a minimum width, which nobody can remove.
+                sizeConstraints = SizeConstraints(
+                    view: view,
+                    size: window.bounds.size,
+                    isRequired: requestedSize == nil || isAlert
+                )
+            }
             let dispose = addViewController(
                 traits: traits,
                 viewController: viewController,
@@ -971,6 +988,13 @@
                 isOffscreen: drawHierarchyInKeyWindow
             )
 
+            if let requestedSize, sizeConstraints == nil, view.bounds.size != requestedSize,
+               !view.translatesAutoresizingMaskIntoConstraints {
+                // NB: Some views have a size of their own without constraints.
+                sizeConstraints = SizeConstraints(view: view, size: requestedSize)
+                viewController.view.layoutIfNeeded()
+            }
+
             if size.width == 0 || size.height == 0 {
                 // Try to call sizeToFit() if the view still has invalid size
                 view.sizeToFit()
@@ -978,10 +1002,20 @@
                 view.layoutIfNeeded()
             }
 
-            return {
+            let restore: @MainActor () -> Void = {
+                sizeConstraints?.remove()
                 dispose()
                 restoreHierarchy()
             }
+            if requestedSize != nil {
+                do {
+                    try sizeConstraints?.check()
+                } catch {
+                    restore()
+                    throw error
+                }
+            }
+            return restore
         }
 
         @MainActor func snapshotView(
@@ -1302,17 +1336,22 @@
             if viewController.view.translatesAutoresizingMaskIntoConstraints {
                 viewController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             } else {
+                // NB: Constraints position the alignment rectangle, which can be smaller than the frame.
+                let origin = viewController.view.alignmentRect(forFrame: rootViewController.view.bounds).origin
                 NSLayoutConstraint.activate([
-                    viewController.view.topAnchor.constraint(equalTo: rootViewController.view.topAnchor),
-                    viewController.view.bottomAnchor.constraint(equalTo: rootViewController.view.bottomAnchor),
-                    viewController.view.leadingAnchor.constraint(equalTo: rootViewController.view.leadingAnchor),
-                    viewController.view.trailingAnchor.constraint(equalTo: rootViewController.view.trailingAnchor)
+                    viewController.view.topAnchor.constraint(
+                        equalTo: rootViewController.view.topAnchor, constant: origin.y
+                    ),
+                    viewController.view.leftAnchor.constraint(
+                        equalTo: rootViewController.view.leftAnchor, constant: origin.x
+                    )
                 ])
             }
             addChild(viewController, to: rootViewController, traits: traits)
 
-            window.rootViewController = rootViewController
+            // NB: A window that is shown later gives the size classes of the screen to its view controller first.
             window.isHidden = false
+            window.rootViewController = rootViewController
             rootViewController.setSafeArea(safeArea)
 
             // NB: Lay out between the appearance callbacks, like UIKit does, so that child view

@@ -42,9 +42,118 @@
                 .flatMap { [$0] + $0.resizableDescendants }
         }
 
+        #if os(macOS)
+            /// Gives this view a size for a snapshot, and lays it out.
+            ///
+            /// - Parameter isRequired: Whether to fail when required constraints prevent the size.
+            /// - Returns: A closure that restores the size and the constraints.
+            func resize(to size: CGSize, isRequired: Bool) throws -> @MainActor @Sendable () -> Void {
+                let restoreGeometry = saveGeometry()
+                frame.size = size
+                layoutSubtreeIfNeeded()
+                guard isRequired, !translatesAutoresizingMaskIntoConstraints, !hasSize(size) else {
+                    return restoreGeometry
+                }
+                // NB: The view stays in its superview, whose constraints must not determine its size.
+                let outerConstraints = outerConstraints
+                NSLayoutConstraint.deactivate(outerConstraints)
+                frame.size = size
+                let sizeConstraints = SizeConstraints(view: self, size: size)
+                let restore: @MainActor @Sendable () -> Void = {
+                    sizeConstraints.remove()
+                    // NB: These views have already replaced their own constraints.
+                    NSLayoutConstraint.activate(outerConstraints.filter { constraint in
+                        !["NSStackView", "GridView"].contains { constraint.identifier?.hasPrefix($0) == true }
+                    })
+                    restoreGeometry()
+                }
+                do {
+                    layoutSubtreeIfNeeded()
+                    try sizeConstraints.check()
+                } catch {
+                    restore()
+                    throw error
+                }
+                return restore
+            }
+
+            /// Whether this view has a size after layout, which aligns views with pixels.
+            private func hasSize(_ size: CGSize) -> Bool {
+                abs(frame.width - size.width) < 1 && abs(frame.height - size.height) < 1
+            }
+
+            /// The constraints between the inside and the outside of this view.
+            private var outerConstraints: [NSLayoutConstraint] {
+                sequence(first: self, next: \.superview).dropFirst().flatMap(\.constraints).filter { constraint in
+                    [constraint.firstItem, constraint.secondItem].contains { item in
+                        let view = item as? View ?? (item as? NSLayoutGuide)?.owningView
+                        return view?.isDescendant(of: self) == true
+                    }
+                }
+            }
+        #endif
+
         /// This view and the views inside of it, from the outside to the inside.
         var descendants: [View] {
             [self] + subviews.flatMap(\.descendants)
+        }
+    }
+
+    /// Constraints that give a view that uses Auto Layout a size, unless its own required constraints
+    /// prevent it.
+    @MainActor struct SizeConstraints {
+        private let view: View
+        private let size: CGSize
+        /// The size of the view's alignment rectangle, which is what constraints determine.
+        private let alignmentSize: CGSize
+        // NB: The frame doesn't tell whether there is a conflict, because some views choose their own.
+        private let guide = LayoutGuide()
+        private let constraints: [NSLayoutConstraint]
+
+        /// - Parameter isRequired: Whether to break the view's own required constraints instead.
+        init(view: View, size: CGSize, isRequired: Bool = false) {
+            self.view = view
+            self.size = size
+            alignmentSize = view.alignmentRect(forFrame: CGRect(origin: .zero, size: size)).size
+            view.addLayoutGuide(guide)
+            let sizeConstraints = [
+                view.widthAnchor.constraint(equalToConstant: alignmentSize.width),
+                view.heightAnchor.constraint(equalToConstant: alignmentSize.height)
+            ]
+            // NB: Don't yield to the constraints of an `NSHostingView`, which have a priority of 999.9.
+            let priority = isRequired ? .required : LayoutPriority(LayoutPriority.required.rawValue.nextDown)
+            sizeConstraints.forEach { $0.priority = priority }
+            constraints = sizeConstraints + [
+                guide.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                guide.topAnchor.constraint(equalTo: view.topAnchor),
+                guide.widthAnchor.constraint(equalTo: view.widthAnchor),
+                guide.heightAnchor.constraint(equalTo: view.heightAnchor)
+            ]
+            NSLayoutConstraint.activate(constraints)
+        }
+
+        /// Checks after layout that the view could get the size.
+        func check() throws {
+            #if os(macOS)
+                let actual = guide.frame.size
+            #else
+                let actual = guide.layoutFrame.size
+            #endif
+            // NB: Layout aligns views with pixels.
+            guard abs(actual.width - alignmentSize.width) < 1, abs(actual.height - alignmentSize.height) < 1 else {
+                throw SnapshotError(
+                    """
+                    Could not give a \(type(of: view)) the requested size \(size.width)×\(size.height), because \
+                    its layout gives it the size \(actual.width)×\(actual.height). Snapshot it at that size, or \
+                    remove the required constraints that prevent the requested size.
+                    """
+                )
+            }
+        }
+
+        func remove() {
+            NSLayoutConstraint.deactivate(constraints)
+            view.removeLayoutGuide(guide)
         }
     }
 

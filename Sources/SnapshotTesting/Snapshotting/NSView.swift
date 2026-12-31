@@ -34,9 +34,12 @@
                         throw SnapshotError("View not renderable to image at size \(renderedSize). Set an explicit size in the test.")
                     })
                 }
-                let restoreGeometry = view.frame.size == renderedSize ? {} : view.saveGeometry()
-                view.frame.size = renderedSize
-                view.layoutSubtreeIfNeeded()
+                let restore: @MainActor @Sendable () -> Void
+                do {
+                    restore = try view.resize(to: renderedSize, isRequired: size != nil)
+                } catch {
+                    return Async(catching: { throw error })
+                }
                 prepare?()
                 return Async(start: { context, completion in
                     renderedContent(in: view, scale: 2).start(context) { result in
@@ -47,7 +50,7 @@
                             try RenderedContent.drawing(result.get()) { try snapshotImage(view) }
                         })
                     }
-                }).restoring { restoreGeometry() }
+                }).restoring(restore)
             }
         }
 
@@ -99,13 +102,17 @@
     }
 
     @MainActor func snapshotImage(_ view: NSView) throws -> NSImage {
-        let proxy = NSView(frame: view.bounds)
+        let size = view.frame.size
+        let proxy = NSView(frame: CGRect(origin: .zero, size: size))
         let bitmapRep = withScaledWindow(proxy) { proxy.bitmapImageRepForCachingDisplay(in: proxy.bounds) }
         guard let bitmapRep else {
-            throw SnapshotError("Could not render an image of size \(view.bounds.size).")
+            throw SnapshotError("Could not render an image of size \(size).")
         }
+        // NB: The bounds of a view can be scaled, but fill the whole image.
+        bitmapRep.size = view.bounds.size
         view.cacheDisplay(in: view.bounds, to: bitmapRep)
-        let image = NSImage(size: view.bounds.size)
+        bitmapRep.size = size
+        let image = NSImage(size: size)
         image.addRepresentation(bitmapRep)
         return image
     }

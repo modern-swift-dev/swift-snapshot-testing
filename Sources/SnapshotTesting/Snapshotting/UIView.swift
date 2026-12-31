@@ -43,7 +43,7 @@
                 isOpaque: isOpaque
             ).asyncPullback { view in
                 snapshotView(
-                    config: .init(safeArea: .zero, size: size ?? view.frame.size, traits: .init()),
+                    config: .init(safeArea: .zero, size: size, traits: .init()),
                     drawHierarchyInKeyWindow: drawHierarchyInKeyWindow,
                     traits: traits,
                     view: view,
@@ -107,7 +107,7 @@
             -> Snapshotting {
             SimplySnapshotting.lines.throwingPullback { view in
                 let dispose = try prepareView(
-                    config: .init(safeArea: .zero, size: size ?? view.frame.size, traits: traits),
+                    config: .init(safeArea: .zero, size: size, traits: traits),
                     drawHierarchyInKeyWindow: false,
                     traits: .init(),
                     view: view,
