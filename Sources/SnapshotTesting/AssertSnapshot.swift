@@ -629,7 +629,7 @@ public struct SnapshotAssertionOptions: Sendable {
 /// synchronous assertion times out there.
 ///
 /// Asynchronous snapshots are taken one at a time, even when tests run in parallel, because they
-/// share state like the key window. The timeout starts when it is the snapshot's turn.
+/// share state like UIKit's animation setting. The timeout starts when it is the snapshot's turn.
 ///
 /// - Parameters:
 ///   - value: A value to compare against a reference.

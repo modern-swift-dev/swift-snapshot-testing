@@ -960,11 +960,15 @@
                 viewController: viewController,
                 leavesSpaceForBars: !drawHierarchyInKeyWindow
             )
+            if drawHierarchyInKeyWindow, let keyWindow = getKeyWindow() {
+                window.copyAppearance(of: keyWindow)
+            }
             let dispose = addViewController(
                 traits: traits,
                 viewController: viewController,
                 to: window,
-                safeArea: window.safeAreaInsets
+                safeArea: window.safeAreaInsets,
+                isOffscreen: drawHierarchyInKeyWindow
             )
 
             if size.width == 0 || size.height == 0 {
@@ -1147,38 +1151,42 @@
             }
         }
 
-        /// Global state that snapshots change while they are taken.
+        /// Whether UIKit animates, which every snapshot changes while it is taken.
         ///
-        /// A synchronous snapshot can start and end while an asynchronous one is suspended, in any
-        /// order. The state is therefore saved by the first snapshot to change it, and restored when no
-        /// snapshot uses it anymore.
-        @MainActor private final class SharedState {
-            private var changes = 0
-            private var restore: (@MainActor () -> Void)?
+        /// A synchronous snapshot can start and end while an asynchronous one is suspended. The setting is
+        /// that of the last snapshot to start, among those that are still being taken.
+        @MainActor private enum AnimationsEnabled {
+            private static var original = true
+            private static var snapshots: [(id: ObjectIdentifier, isEnabled: Bool)] = []
 
-            /// - Parameter save: Reads the current state, and returns a closure that restores it.
-            /// - Returns: A closure to call once the snapshot no longer needs its change.
-            func change(saving save: () -> @MainActor () -> Void) -> @MainActor () -> Void {
-                if changes == 0 {
-                    restore = save()
+            /// - Parameter isEnabled: The setting for a snapshot, or `nil` for the one outside of snapshots.
+            static func change(to isEnabled: Bool?, for snapshot: AnimationSuspension) {
+                if snapshots.isEmpty {
+                    original = UIView.areAnimationsEnabled
                 }
-                changes += 1
-                return {
-                    guard self.changes > 0 else {
-                        return
-                    }
-                    self.changes -= 1
-                    if self.changes == 0 {
-                        self.reset()
-                    }
-                }
+                snapshots.append((ObjectIdentifier(snapshot), isEnabled ?? original))
+                update()
             }
 
-            /// Restores the state, even when snapshots have not finished.
-            func reset() {
-                changes = 0
-                restore?()
-                restore = nil
+            static func restore(for snapshot: AnimationSuspension) {
+                guard let index = snapshots.firstIndex(where: { $0.id == ObjectIdentifier(snapshot) }) else {
+                    return
+                }
+                snapshots.remove(at: index)
+                update()
+            }
+
+            /// Restores the setting, even when snapshots have not finished.
+            static func reset() {
+                guard !snapshots.isEmpty else {
+                    return
+                }
+                snapshots = []
+                update()
+            }
+
+            private static func update() {
+                UIView.setAnimationsEnabled(snapshots.last?.isEnabled ?? original)
             }
         }
 
@@ -1192,11 +1200,9 @@
             }()
 
             nonisolated func testCaseDidFinish(_ testCase: XCTestCase) {
-                MainActor.assumeIsolated { animationsEnabledState.reset() }
+                MainActor.assumeIsolated { AnimationsEnabled.reset() }
             }
         }
-
-        @MainActor private let animationsEnabledState = SharedState()
 
         /// Applies ``SnapshotTestingConfiguration/Animations-swift.enum`` to a view's layer tree while
         /// it is snapshotted.
@@ -1205,7 +1211,6 @@
             private let layer: CALayer
             private let speed: Float
             private let timeOffset: CFTimeInterval
-            private let restoreAnimationsEnabled: @MainActor () -> Void
 
             /// Suspends animations before the view is hosted, so animations that start when it appears
             /// are affected.
@@ -1213,18 +1218,15 @@
                 self.animations = animations
                 self.layer = layer
                 _ = ExceptionRecovery.shared
-                self.restoreAnimationsEnabled = animationsEnabledState.change {
-                    let areAnimationsEnabled = UIView.areAnimationsEnabled
-                    return { UIView.setAnimationsEnabled(areAnimationsEnabled) }
-                }
                 self.speed = layer.speed
                 self.timeOffset = layer.timeOffset
                 switch animations {
                     case .disabled:
-                        UIView.setAnimationsEnabled(false)
+                        AnimationsEnabled.change(to: false, for: self)
                     case .enabled:
-                        break
+                        AnimationsEnabled.change(to: nil, for: self)
                     case .frozen:
+                        AnimationsEnabled.change(to: nil, for: self)
                         // NB: Animations added to a stopped layer begin at its current time offset.
                         layer.speed = 0
                 }
@@ -1253,13 +1255,14 @@
             }
 
             func restore() {
-                restoreAnimationsEnabled()
+                AnimationsEnabled.restore(for: self)
                 layer.speed = speed
                 layer.timeOffset = timeOffset
             }
 
             private func removeAllAnimations(from layer: CALayer) {
                 layer.removeAllAnimations()
+                layer.mask.map(removeAllAnimations(from:))
                 layer.sublayers?.forEach(removeAllAnimations(from:))
             }
         }
@@ -1280,18 +1283,19 @@
 
         /// Hosts `viewController` as the child of a temporary root view controller of `window`.
         ///
-        /// - Parameter safeArea: The safe area to give the hosted view controller.
+        /// - Parameters:
+        ///   - safeArea: The safe area to give the hosted view controller.
+        ///   - isOffscreen: Whether to move the view outside of the window after its layout.
         @MainActor private func addViewController(
             traits: UITraitCollection,
             viewController: UIViewController,
             to window: UIWindow,
-            safeArea: UIEdgeInsets
+            safeArea: UIEdgeInsets,
+            isOffscreen: Bool
         ) -> @MainActor () -> Void {
             let rootViewController = RootViewController()
             rootViewController.view.backgroundColor = .clear
             rootViewController.view.frame = window.bounds
-            rootViewController.view.translatesAutoresizingMaskIntoConstraints =
-                viewController.view.translatesAutoresizingMaskIntoConstraints
             rootViewController.preferredContentSize = rootViewController.view.frame.size
             viewController.view.frame = window.bounds
             rootViewController.view.addSubview(viewController.view)
@@ -1309,15 +1313,7 @@
 
             window.rootViewController = rootViewController
             window.isHidden = false
-            // NB: In a host app, views get the device's safe area, even in a window that overrides
-            //     `safeAreaInsets`. Offset what the view gets to the requested safe area.
-            let hostSafeArea = rootViewController.view.safeAreaInsets
-            rootViewController.additionalSafeAreaInsets = UIEdgeInsets(
-                top: safeArea.top - hostSafeArea.top,
-                left: safeArea.left - hostSafeArea.left,
-                bottom: safeArea.bottom - hostSafeArea.bottom,
-                right: safeArea.right - hostSafeArea.right
-            )
+            rootViewController.setSafeArea(safeArea)
 
             // NB: Lay out between the appearance callbacks, like UIKit does, so that child view
             //     controllers created during layout (e.g. a SwiftUI `NavigationStack`) also appear.
@@ -1331,13 +1327,21 @@
 
             viewController.endAppearanceTransition()
 
+            if isOffscreen {
+                // NB: UIKit blurs what scrolls below the status bar of the device, whatever the safe area is.
+                //     Some lists only scroll to the right place when they are laid out on screen before.
+                rootViewController.view.frame.origin = CGPoint(x: 10000, y: 10000)
+                rootViewController.setSafeArea(safeArea)
+                rootViewController.view.layoutIfNeeded()
+            }
+
             return {
                 viewController.beginAppearanceTransition(false, animated: false)
                 viewController.willMove(toParent: nil)
                 viewController.view.removeFromSuperview()
-                viewController.removeFromParent()
-                viewController.didMove(toParent: nil)
                 viewController.endAppearanceTransition()
+                // NB: Before the end of the transition, UIKit would call `didMove(toParent:)` twice.
+                viewController.removeFromParent()
                 window.isHidden = true
                 window.rootViewController = nil
             }
@@ -1389,22 +1393,35 @@
                 fatalError("init(coder:) has not been implemented")
             }
 
+            /// Takes what views inherit from another window.
+            func copyAppearance(of window: UIWindow) {
+                tintColor = window.tintColor
+                overrideUserInterfaceStyle = window.overrideUserInterfaceStyle
+                traitOverrides = window.traitOverrides
+            }
+
             @available(iOS 11.0, *) override var safeAreaInsets: UIEdgeInsets {
-                #if os(iOS)
-                    let removeTopInset =
-                        self.config.safeArea == .init(top: 20, left: 0, bottom: 0, right: 0)
-                            && self.rootViewController?.prefersStatusBarHidden ?? false
-                    if removeTopInset {
-                        return .zero
-                    }
-                #endif
-                return self.config.safeArea
+                self.config.safeArea
             }
         }
 
         @MainActor private final class RootViewController: UIViewController {
             override var shouldAutomaticallyForwardAppearanceMethods: Bool {
                 false
+            }
+
+            /// Gives the views in this view controller a safe area.
+            func setSafeArea(_ safeArea: UIEdgeInsets) {
+                // NB: In a host app, views get the device's safe area, even in a window that overrides
+                //     `safeAreaInsets`. Offset what the view gets to the requested safe area.
+                additionalSafeAreaInsets = .zero
+                let hostSafeArea = view.safeAreaInsets
+                additionalSafeAreaInsets = UIEdgeInsets(
+                    top: safeArea.top - hostSafeArea.top,
+                    left: safeArea.left - hostSafeArea.left,
+                    bottom: safeArea.bottom - hostSafeArea.bottom,
+                    right: safeArea.right - hostSafeArea.right
+                )
             }
         }
     #endif

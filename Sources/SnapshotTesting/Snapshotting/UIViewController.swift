@@ -20,9 +20,10 @@
         ///
         /// - Parameters:
         ///   - config: A set of device configuration settings.
-        ///   - drawHierarchyInKeyWindow: Utilize the simulator's key window in order to render
-        ///     `UIAppearance` and `UIVisualEffect`s. This option requires a host application for your
-        ///     tests and will not work for framework or package test targets.
+        ///   - drawHierarchyInKeyWindow: Render in a window of the host application, which includes
+        ///     `UIAppearance` and `UIVisualEffect`s. The window covers the application while the
+        ///     snapshot is taken, and is never the key window. This option requires a host application
+        ///     for your tests and will not work for framework or package test targets.
         ///   - options: The image comparison options.
         ///   - size: A view size override.
         ///   - traits: A trait collection override.
@@ -95,9 +96,10 @@
         /// `drawHierarchyInKeyWindow` set to `false`.
         ///
         /// - Parameters:
-        ///   - drawHierarchyInKeyWindow: Utilize the simulator's key window in order to render
-        ///     `UIAppearance` and `UIVisualEffect`s. This option requires a host application for your
-        ///     tests and will not work for framework or package test targets.
+        ///   - drawHierarchyInKeyWindow: Render in a window of the host application, which includes
+        ///     `UIAppearance` and `UIVisualEffect`s. The window covers the application while the
+        ///     snapshot is taken, and is never the key window. This option requires a host application
+        ///     for your tests and will not work for framework or package test targets.
         ///   - options: The image comparison options.
         ///   - size: A view size override.
         ///   - traits: A trait collection override.
