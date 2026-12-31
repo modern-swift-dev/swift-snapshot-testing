@@ -27,6 +27,7 @@ Import `SnapshotTesting` in a test target and pass the provider type to `assertS
 ```swift
 @testable import MyFeature
 import SnapshotTesting
+import SwiftUI
 import Testing
 
 @MainActor

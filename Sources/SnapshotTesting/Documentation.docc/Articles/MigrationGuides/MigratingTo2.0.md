@@ -19,7 +19,7 @@ can only use one of them. Replace the URL of the dependency:
 <!-- sample: manifest -->
 ```swift
 dependencies: [
-  .package(url: "https://github.com/modern-swift-dev/swift-snapshot-testing", from: "3.2.0")
+  .package(url: "https://github.com/modern-swift-dev/swift-snapshot-testing", from: "4.0.0")
 ]
 ```
 

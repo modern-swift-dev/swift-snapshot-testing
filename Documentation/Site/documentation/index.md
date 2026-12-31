@@ -1,22 +1,23 @@
 ---
 title: "Documentation"
-description: "Guides and API documentation for SnapshotTesting."
+description: "This page has moved. The sidebar lists every SnapshotTesting guide."
+moved: true
 ---
 
-Documentation
+<a id="start-with-a-test-then-make-it-a-snapshot"></a>
 
-# Start with a test. Then make it a snapshot.
+# Documentation
 
-The guide covers installation, recording, and the everyday workflow. API documentation covers the modules in this package.
+The sidebar now lists every guide and API reference. Good places to start:
 
-[Getting started](/docs/swift-snapshot-testing/documentation/getting-started/) — Add the package, write your first assertion, and understand recorded references.
+- [Getting started](/docs/swift-snapshot-testing/documentation/getting-started/)
+- [Test views and view controllers](/docs/swift-snapshot-testing/documentation/testing-views/)
+- [Strategies by type](/docs/swift-snapshot-testing/documentation/strategies/)
 
-[SnapshotTesting](/docs/swift-snapshot-testing/api/snapshottesting/documentation/snapshottesting/) — Assertions, strategies, recording options, and configuration.
+## API reference
 
-[SnapshotPreviews](/docs/swift-snapshot-testing/api/snapshotpreviews/documentation/snapshotpreviews/) — Share SwiftUI preview definitions with snapshot tests.
-
-[InlineSnapshotTesting](/docs/swift-snapshot-testing/api/inlinesnapshottesting/documentation/inlinesnapshottesting/) — Store a compact text snapshot beside its assertion.
-
-[ModernCustomDump](/docs/swift-snapshot-testing/api/moderncustomdump/documentation/moderncustomdump/) — Produce focused structural snapshots using the ModernCustomDump module.
-
-[SnapshotTestingCustomDump](/docs/swift-snapshot-testing/api/snapshottestingcustomdump/documentation/snapshottestingcustomdump/) — The `.customDump` snapshot strategy, built on ModernCustomDump.
+- [SnapshotTesting](/docs/swift-snapshot-testing/api/snapshottesting/documentation/snapshottesting/)
+- [SnapshotPreviews](/docs/swift-snapshot-testing/api/snapshotpreviews/documentation/snapshotpreviews/)
+- [InlineSnapshotTesting](/docs/swift-snapshot-testing/api/inlinesnapshottesting/documentation/inlinesnapshottesting/)
+- [ModernCustomDump](/docs/swift-snapshot-testing/api/moderncustomdump/documentation/moderncustomdump/)
+- [SnapshotTestingCustomDump](/docs/swift-snapshot-testing/api/snapshottestingcustomdump/documentation/snapshottestingcustomdump/)

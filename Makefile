@@ -50,7 +50,7 @@ test-ios-host:
 		-scheme HostAppTests \
 		-destination platform="iOS Simulator,name=iPhone 18 Pro,OS=27.3" | mint run --no-install cpisciotta/xcbeautify -q
 
-# Compiles the Swift samples of the documentation. CI does not run this.
+# Compiles the Swift samples of the documentation. On Linux, as in CI, only those without Apple's frameworks.
 test-docs:
 	Documentation/check-samples.py
 

@@ -30,6 +30,12 @@ jobs:
         run: swift build 2>&1 | mint run --no-install cpisciotta/xcbeautify -q
       - name: Test
         run: swift test 2>&1 | mint run --no-install cpisciotta/xcbeautify -q
+      - name: Install Python
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3
+      - name: Check documentation samples
+        run: python3 Documentation/check-samples.py
 
   # The status check that the branch rules for main require.
   ci:

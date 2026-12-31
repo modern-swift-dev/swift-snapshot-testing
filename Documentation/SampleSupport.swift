@@ -1,8 +1,15 @@
+import Foundation
 import InlineSnapshotTesting
 import SnapshotPreviews
 import SnapshotTesting
-import SwiftUI
-import WebKit
+
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+#if canImport(SwiftUI)
+    import SwiftUI
+    import WebKit
+#endif
 
 // MARK: - Values
 
@@ -18,7 +25,6 @@ let value = user
 let other = User(name: "Blob")
 let user1 = User(id: 42, name: "Blob")
 let user2 = User(id: 42, name: "Blob, Esq.")
-let response = user
 
 struct Counter: Equatable {
     var count = 0
@@ -34,7 +40,11 @@ struct Counter: Equatable {
 struct Todo {}
 
 let request = URLRequest(url: URL(fileURLWithPath: "/"))
-let urlRequest = request
+
+enum Theme: String, CaseIterable {
+    case light
+    case dark
+}
 
 // MARK: - Snapshots
 
@@ -50,71 +60,53 @@ let urlRequest = request
     matches expected: () -> String
 ) {}
 
-// MARK: - SwiftUI
+#if canImport(SwiftUI)
+    // MARK: - SwiftUI
 
-enum Theme: String, CaseIterable {
-    case light
-    case dark
-}
-
-struct MyView: View {
-    var body: some View {
-        Text("")
+    struct MyView: View {
+        var body: some View {
+            Text("")
+        }
     }
-}
 
-struct ProfileView: View {
-    var theme = Theme.light
+    struct ProfileView: View {
+        var theme = Theme.light
 
-    var body: some View {
-        Text("")
+        var body: some View {
+            Text("")
+        }
     }
-}
 
-typealias ProfileCard = MyView
-typealias SettingsView = MyView
+    typealias ProfileCard = MyView
 
-extension View {
-    func injectingPreviewEnvironment() -> some View {
-        self
+    struct MyView_Previews: PreviewProvider, SnapshotProvider {
+        @SnapshotBuilder static var snapshots: [PreviewSnapshot] {
+            PreviewSnapshot("Default") { MyView() }
+        }
     }
-}
 
-struct MyView_Previews: PreviewProvider, SnapshotProvider {
-    @SnapshotBuilder static var snapshots: [PreviewSnapshot] {
-        PreviewSnapshot("Default") { MyView() }
-    }
-}
+    // MARK: - UIKit and AppKit
 
-typealias ProfilePreview = MyView_Previews
+    @MainActor let layer = CALayer()
+    @MainActor let webView = WKWebView()
 
-@MainActor let rawSnapshots = MyView_Previews.snapshots
+    #if canImport(UIKit)
+        import UIKit
 
-// MARK: - UIKit and AppKit
+        final class MyViewController: UIViewController {}
 
-@MainActor let layer = CALayer()
-@MainActor let webView = WKWebView()
+        @MainActor let vc = MyViewController()
+        @MainActor let view = UIView()
+        @MainActor let path = CGPath(rect: .zero, transform: nil)
 
-#if canImport(UIKit)
-    import UIKit
+        typealias MyImage = UIImage
+        @MainActor let diffing = Diffing<UIImage>.image
+        let expected = UIImage()
+        let actual = UIImage()
+    #else
+        import AppKit
 
-    final class MyViewController: UIViewController {}
-    typealias WelcomeViewController = MyViewController
-
-    @MainActor let vc = MyViewController()
-    @MainActor let vc1 = MyViewController()
-    @MainActor let vc2 = MyViewController()
-    @MainActor let vc3 = MyViewController()
-    @MainActor let view = UIView()
-    @MainActor let path = CGPath(rect: .zero, transform: nil)
-
-    typealias MyImage = UIImage
-    @MainActor let diffing = Diffing<UIImage>.image
-    let expected = UIImage()
-    let actual = UIImage()
-#else
-    import AppKit
-
-    @MainActor let path = NSBezierPath()
-    @MainActor let view = NSView()
+        @MainActor let path = NSBezierPath()
+        @MainActor let view = NSView()
+    #endif
 #endif

@@ -22,6 +22,7 @@ the correct test failure:
 
 ```swift
 import SnapshotTesting
+import SwiftUI
 import Testing
 import XCTest
 
@@ -114,6 +115,7 @@ their argument:
 
 ```swift
 import SnapshotTesting
+import SwiftUI
 import Testing
 
 @MainActor
