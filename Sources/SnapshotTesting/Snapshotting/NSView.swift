@@ -28,29 +28,26 @@
                 options: options,
                 isOpaque: isOpaque
             ).asyncPullback { view in
-                let initialSize = view.frame.size
-                let renderedSize = size ?? initialSize
+                let renderedSize = size ?? view.frame.size
                 guard renderedSize.width > 0, renderedSize.height > 0 else {
                     return Async(catching: {
                         throw SnapshotError("View not renderable to image at size \(renderedSize). Set an explicit size in the test.")
                     })
                 }
+                let restoreGeometry = view.frame.size == renderedSize ? {} : view.saveGeometry()
                 view.frame.size = renderedSize
                 view.layoutSubtreeIfNeeded()
                 prepare?()
                 return Async(start: { context, completion in
-                    context.onCancel { view.frame.size = initialSize }
                     renderedContent(in: view, scale: 2).start(context) { result in
                         guard !context.isCancelled else {
                             return
                         }
-                        let image = Result {
+                        completion(Result {
                             try RenderedContent.drawing(result.get()) { try snapshotImage(view) }
-                        }
-                        view.frame.size = initialSize
-                        completion(image)
+                        })
                     }
-                })
+                }).restoring { restoreGeometry() }
             }
         }
 

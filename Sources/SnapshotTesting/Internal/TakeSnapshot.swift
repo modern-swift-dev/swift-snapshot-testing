@@ -159,13 +159,14 @@ struct WaitedTime {
         }
     }
 
+    /// Handlers run in reverse order, so that each one finds the state that it was added in.
     func onCancel(_ handler: @escaping @MainActor () -> Void) {
         cancellationHandlers.append(handler)
     }
 
     func cancel() {
         isCancelled = true
-        cancellationHandlers.forEach { $0() }
+        cancellationHandlers.reversed().forEach { $0() }
         cancellationHandlers = []
     }
 }

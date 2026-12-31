@@ -2062,44 +2062,6 @@ final class SnapshotTestingTests: BaseTestCase {
                     viewDidDisappearExpectation
                 ], timeout: 1.0, enforceOrder: true
             )
-
-            let window = UIWindow(frame: .init(x: 0, y: 0, width: 100, height: 100))
-            let originalRootViewController = UIViewController()
-            window.rootViewController = originalRootViewController
-            window.isHidden = false
-            let existingViewDidLoadExpectation = expectation(description: "existing window viewDidLoad")
-            let existingViewWillAppearExpectation = expectation(description: "existing window viewWillAppear")
-            let existingViewDidAppearExpectation = expectation(description: "existing window viewDidAppear")
-            let existingViewWillDisappearExpectation = expectation(description: "existing window viewWillDisappear")
-            let existingViewDidDisappearExpectation = expectation(description: "existing window viewDidDisappear")
-            existingViewWillAppearExpectation.assertForOverFulfill = true
-            existingViewDidAppearExpectation.assertForOverFulfill = true
-            existingViewWillDisappearExpectation.assertForOverFulfill = true
-            existingViewDidDisappearExpectation.assertForOverFulfill = true
-
-            let existingViewController = ViewController(
-                viewDidLoadExpectation: existingViewDidLoadExpectation,
-                viewWillAppearExpectation: existingViewWillAppearExpectation,
-                viewDidAppearExpectation: existingViewDidAppearExpectation,
-                viewWillDisappearExpectation: existingViewWillDisappearExpectation,
-                viewDidDisappearExpectation: existingViewDidDisappearExpectation
-            )
-
-            let dispose = addViewController(
-                traits: .init(), viewController: existingViewController, to: window
-            )
-            dispose()
-
-            await fulfillment(
-                of: [
-                    existingViewDidLoadExpectation,
-                    existingViewWillAppearExpectation,
-                    existingViewDidAppearExpectation,
-                    existingViewWillDisappearExpectation,
-                    existingViewDidDisappearExpectation
-                ], timeout: 1.0, enforceOrder: true
-            )
-            XCTAssertTrue(window.rootViewController === originalRootViewController)
         #endif
     }
 

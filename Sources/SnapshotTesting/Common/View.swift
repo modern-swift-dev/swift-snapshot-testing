@@ -5,6 +5,7 @@
     #if os(iOS) || os(tvOS)
         import UIKit
     #endif
+    import XCTest
 
     #if os(iOS) || os(tvOS)
         /// The screen that a snapshot strategy simulates: its size, safe area and traits.
@@ -941,6 +942,11 @@
             guard !drawHierarchyInKeyWindow || getKeyWindow() != nil else {
                 throw SnapshotError("'drawHierarchyInKeyWindow' requires tests to be run in a host application.")
             }
+            var viewController = viewController
+            if let owner = view.viewController, owner.isInHierarchy {
+                viewController = owner
+            }
+            let restoreHierarchy = saveHierarchy(of: view, in: viewController)
             let size = config.size ?? viewController.view.frame.size
             view.frame.size = size
             if view != viewController.view {
@@ -968,7 +974,10 @@
                 view.layoutIfNeeded()
             }
 
-            return dispose
+            return {
+                dispose()
+                restoreHierarchy()
+            }
         }
 
         @MainActor func snapshotView(
@@ -982,7 +991,6 @@
         )
             -> Async<UIImage> {
             let settling = SnapshotTestingConfiguration.resolvedSettling
-            let initialFrame = view.frame
             let animations = AnimationSuspension(SnapshotTestingConfiguration.resolvedAnimations, in: view.layer)
             let dispose: @MainActor () -> Void
             do {
@@ -997,26 +1005,8 @@
                 animations.restore()
                 return Async(catching: { throw error })
             }
-            // NB: A snapshot can still be cancelled after it is taken, while a later step is pending.
-            var isRestored = false
-            let restore: @MainActor @Sendable () -> Void = {
-                guard !isRestored else {
-                    return
-                }
-                isRestored = true
-                dispose()
-                animations.restore()
-            }
 
             return Async(start: { context, completion in
-                let finish: @MainActor @Sendable (Result<UIImage, any Error>) -> Void = { result in
-                    restore()
-                    completion(result)
-                }
-                context.onCancel {
-                    restore()
-                    view.frame = initialFrame
-                }
                 let takeSnapshot: @MainActor @Sendable () -> Void = {
                     guard !context.isCancelled else {
                         return
@@ -1054,10 +1044,7 @@
                             })
                         }
                     }
-                    renderSettled(settling, in: context, render: render) { result in
-                        finish(result)
-                        view.frame = initialFrame
-                    }
+                    renderSettled(settling, in: context, render: render, completion: completion)
                 }
 
                 if settlingDelay > 0 {
@@ -1065,7 +1052,10 @@
                 } else {
                     takeSnapshot()
                 }
-            })
+            }).restoring {
+                dispose()
+                animations.restore()
+            }
         }
 
         /// Renders an image, which can take a while when the view contains a web view.
@@ -1174,12 +1164,35 @@
                 }
                 changes += 1
                 return {
+                    guard self.changes > 0 else {
+                        return
+                    }
                     self.changes -= 1
                     if self.changes == 0 {
-                        self.restore?()
-                        self.restore = nil
+                        self.reset()
                     }
                 }
+            }
+
+            /// Restores the state, even when snapshots have not finished.
+            func reset() {
+                changes = 0
+                restore?()
+                restore = nil
+            }
+        }
+
+        /// Restores global state after a test that ended with an Objective-C exception, for example from
+        /// UIKit. XCTest continues with the next test, but the snapshot doesn't.
+        @MainActor private final class ExceptionRecovery: NSObject, XCTestObservation {
+            static let shared: ExceptionRecovery = {
+                let recovery = ExceptionRecovery()
+                XCTestObservationCenter.shared.addTestObserver(recovery)
+                return recovery
+            }()
+
+            nonisolated func testCaseDidFinish(_ testCase: XCTestCase) {
+                MainActor.assumeIsolated { animationsEnabledState.reset() }
             }
         }
 
@@ -1199,6 +1212,7 @@
             init(_ animations: SnapshotTestingConfiguration.Animations, in layer: CALayer) {
                 self.animations = animations
                 self.layer = layer
+                _ = ExceptionRecovery.shared
                 self.restoreAnimationsEnabled = animationsEnabledState.change {
                     let areAnimationsEnabled = UIView.areAnimationsEnabled
                     return { UIView.setAnimationsEnabled(areAnimationsEnabled) }
@@ -1266,15 +1280,13 @@
 
         /// Hosts `viewController` as the child of a temporary root view controller of `window`.
         ///
-        /// - Parameter safeArea: The safe area to give the hosted view controller instead of the
-        ///   window's own safe area, or `nil` to keep the window's.
-        @MainActor func addViewController(
+        /// - Parameter safeArea: The safe area to give the hosted view controller.
+        @MainActor private func addViewController(
             traits: UITraitCollection,
             viewController: UIViewController,
             to window: UIWindow,
-            safeArea: UIEdgeInsets? = nil
+            safeArea: UIEdgeInsets
         ) -> @MainActor () -> Void {
-            let originalRootViewController = window.rootViewController
             let rootViewController = RootViewController()
             rootViewController.view.backgroundColor = .clear
             rootViewController.view.frame = window.bounds
@@ -1297,17 +1309,15 @@
 
             window.rootViewController = rootViewController
             window.isHidden = false
-            if let safeArea {
-                // NB: In a host app, views get the device's safe area, even in a window that overrides
-                //     `safeAreaInsets`. Offset what the view gets to the requested safe area.
-                let hostSafeArea = rootViewController.view.safeAreaInsets
-                rootViewController.additionalSafeAreaInsets = UIEdgeInsets(
-                    top: safeArea.top - hostSafeArea.top,
-                    left: safeArea.left - hostSafeArea.left,
-                    bottom: safeArea.bottom - hostSafeArea.bottom,
-                    right: safeArea.right - hostSafeArea.right
-                )
-            }
+            // NB: In a host app, views get the device's safe area, even in a window that overrides
+            //     `safeAreaInsets`. Offset what the view gets to the requested safe area.
+            let hostSafeArea = rootViewController.view.safeAreaInsets
+            rootViewController.additionalSafeAreaInsets = UIEdgeInsets(
+                top: safeArea.top - hostSafeArea.top,
+                left: safeArea.left - hostSafeArea.left,
+                bottom: safeArea.bottom - hostSafeArea.bottom,
+                right: safeArea.right - hostSafeArea.right
+            )
 
             // NB: Lay out between the appearance callbacks, like UIKit does, so that child view
             //     controllers created during layout (e.g. a SwiftUI `NavigationStack`) also appear.
@@ -1329,10 +1339,7 @@
                 viewController.didMove(toParent: nil)
                 viewController.endAppearanceTransition()
                 window.isHidden = true
-                // NB: An overlapping snapshot may have replaced the root view controller since.
-                if window.rootViewController === rootViewController {
-                    window.rootViewController = originalRootViewController
-                }
+                window.rootViewController = nil
             }
         }
 

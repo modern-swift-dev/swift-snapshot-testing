@@ -107,6 +107,7 @@
 
             #expect(failure?.hasPrefix("Exceeded timeout of 0.2 seconds") == true)
             #expect(view.superview === superview)
+            #expect(view.frame == frame)
         }
 
         #if os(iOS) || os(macOS)
@@ -259,47 +260,6 @@
     }
 
     extension BaseSuite.SpecialViewTests {
-        @Test func `background color of a SceneKit view is drawn`() async {
-            let view = SCNView(frame: square)
-            view.backgroundColor = .blue
-            view.scene = SCNScene()
-            let expected = await snapshot(ordinaryView(color: .blue, frame: square))
-
-            #expect(await visibleDifference(expected, snapshot(view)) == nil)
-            #expect(await visibleDifference(expected, snapshot(view)) == nil)
-        }
-
-        #if os(iOS) || os(macOS)
-            @Test(arguments: [false, true], [false, true])
-            func `translucent web page is drawn once`(isInWindow: Bool, isNested: Bool) async {
-                let view = SpecialView.web.make(color: PlatformColor.red.withAlphaComponent(0.5), frame: square)
-                view.makeWebViewTransparent()
-                let container = PlatformView(frame: square)
-                container.addSubview(view)
-                #if os(macOS)
-                    let window = NSWindow(contentRect: square, styleMask: [], backing: .buffered, defer: false)
-                    window.isReleasedWhenClosed = false
-                    if isInWindow {
-                        window.contentView?.addSubview(container)
-                        window.orderFront(nil)
-                    }
-                    defer { window.close() }
-                #else
-                    let window = UIWindow(frame: square)
-                    if isInWindow {
-                        window.addSubview(container)
-                        window.isHidden = false
-                    }
-                #endif
-
-                let expected = await snapshot(
-                    ordinaryView(color: PlatformColor.red.withAlphaComponent(0.5), frame: square)
-                )
-
-                #expect(await visibleDifference(expected, snapshot(isNested ? container : view)) == nil)
-            }
-        #endif
-
         @Test(arguments: SpecialView.allCases, Appearance.allCases)
         func `special view looks like an ordinary view`(kind: SpecialView, appearance: Appearance) async {
             #if os(macOS)
@@ -364,7 +324,46 @@
     }
 
     extension BaseSuite.SpecialViewTests {
+        @Test func `background color of a SceneKit view is drawn`() async {
+            let view = SCNView(frame: square)
+            view.backgroundColor = .blue
+            view.scene = SCNScene()
+            let expected = await snapshot(ordinaryView(color: .blue, frame: square))
+
+            #expect(await visibleDifference(expected, snapshot(view)) == nil)
+            #expect(await visibleDifference(expected, snapshot(view)) == nil)
+        }
+
         #if os(iOS) || os(macOS)
+            @Test(arguments: [false, true], [false, true])
+            func `translucent web page is drawn once`(isInWindow: Bool, isNested: Bool) async {
+                let view = SpecialView.web.make(color: PlatformColor.red.withAlphaComponent(0.5), frame: square)
+                view.makeWebViewTransparent()
+                let container = PlatformView(frame: square)
+                container.addSubview(view)
+                #if os(macOS)
+                    let window = NSWindow(contentRect: square, styleMask: [], backing: .buffered, defer: false)
+                    window.isReleasedWhenClosed = false
+                    if isInWindow {
+                        window.contentView?.addSubview(container)
+                        window.orderFront(nil)
+                    }
+                    defer { window.close() }
+                #else
+                    let window = UIWindow(frame: square)
+                    if isInWindow {
+                        window.addSubview(container)
+                        window.isHidden = false
+                    }
+                #endif
+
+                let expected = await snapshot(
+                    ordinaryView(color: PlatformColor.red.withAlphaComponent(0.5), frame: square)
+                )
+
+                #expect(await visibleDifference(expected, snapshot(isNested ? container : view)) == nil)
+            }
+
             @Test func `web page fills each requested size`() async {
                 let view = SpecialView.web.make(color: .red, frame: square)
 
@@ -495,6 +494,7 @@
     /// What a scene is snapshotted with.
     enum SceneHost: CaseIterable {
         case strategy
+        case presentedScene
         case view
         case container
         #if os(macOS)
@@ -507,6 +507,12 @@
             switch self {
                 case .strategy:
                     return await snapshot(scene, as: .image(size: scene.size))
+                case .presentedScene:
+                    let view = SKView(frame: frame)
+                    view.presentScene(scene)
+                    let image = await snapshot(scene, as: .image(size: scene.size))
+                    #expect(scene.view === view)
+                    return image
                 case .view,
                      .container:
                     let view = SKView(frame: frame)

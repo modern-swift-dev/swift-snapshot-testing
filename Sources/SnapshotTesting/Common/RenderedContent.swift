@@ -246,27 +246,27 @@
     }
 
     private extension SKView {
-        #if os(macOS)
-            /// Updates a scene like a view does when it starts to show it, but without telling the scene that it
-            /// moves.
-            private func startUpdating(_ scene: SKScene) {
-                guard !isPaused, let device = MTLCreateSystemDefaultDevice() else {
-                    return
-                }
-                // NB: The renderer has no size to give to the scene.
-                let scaleMode = scene.scaleMode
-                scene.scaleMode = .fill
-                defer { scene.scaleMode = scaleMode }
-                let renderer = SKRenderer(device: device)
-                renderer.scene = scene
+        /// Updates a scene like a view does when it starts to show it, but without telling the scene that it
+        /// moves.
+        private func startUpdating(_ scene: SKScene) {
+            guard !isPaused, let device = MTLCreateSystemDefaultDevice() else {
+                return
+            }
+            // NB: The renderer has no size to give to the scene.
+            let scaleMode = scene.scaleMode
+            scene.scaleMode = .fill
+            defer { scene.scaleMode = scaleMode }
+            let renderer = SKRenderer(device: device)
+            renderer.scene = scene
+            renderer.update(atTime: CACurrentMediaTime())
+            #if os(macOS)
                 // NB: A view updates the scene twice when it enters a window.
                 renderer.update(atTime: CACurrentMediaTime())
-                renderer.update(atTime: CACurrentMediaTime())
-            }
-        #endif
+            #endif
+        }
 
         func renderedImage(scale: CGFloat) throws -> Image {
-            guard let scene else {
+            guard let scene = (self as? SceneCopyView)?.presentedElsewhere ?? scene else {
                 throw SnapshotError("Could not render an SKView. Make sure that it presents a scene.")
             }
             // NB: SpriteKit fits the scene into the crop like it fits it into a view of that size.
@@ -279,6 +279,9 @@
                 renderingView.allowsTransparency = allowsTransparency
                 let texture = withScaledWindow(renderingView) { renderingView.texture(from: scene, crop: crop) }
             #else
+                if scene.view !== self {
+                    startUpdating(scene)
+                }
                 let viewScale = contentScaleFactor
                 contentScaleFactor = scale
                 defer { contentScaleFactor = viewScale }
