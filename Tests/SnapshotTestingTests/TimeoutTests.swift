@@ -156,22 +156,25 @@
                 }
             }
 
-            @Test(arguments: [0.1, 5]) func `waiter of a strategy is not interrupted`(timeout: TimeInterval) {
-                var result: XCTWaiter.Result?
-                let strategy = strategy { callback in
-                    runLater {
-                        let ready = XCTestExpectation(description: "Ready")
-                        runLater(after: 0.5) { ready.fulfill() }
-                        result = XCTWaiter.wait(for: [ready], timeout: 30)
-                        callback("done")
+            // NB: On macOS, any `XCTWaiter` can end the process of Swift Testing early. `WaitTests` tests it there.
+            #if !os(macOS)
+                @Test(arguments: [0.1, 5]) func `waiter of a strategy is not interrupted`(timeout: TimeInterval) {
+                    var result: XCTWaiter.Result?
+                    let strategy = strategy { callback in
+                        runLater {
+                            let ready = XCTestExpectation(description: "Ready")
+                            runLater(after: 0.5) { ready.fulfill() }
+                            result = XCTWaiter.wait(for: [ready], timeout: 30)
+                            callback("done")
+                        }
                     }
+
+                    let failure = verify(strategy, timeout: timeout)
+
+                    #expect(failure == missing)
+                    #expect(result == .completed)
                 }
-
-                let failure = verify(strategy, timeout: timeout)
-
-                #expect(failure == missing)
-                #expect(result == .completed)
-            }
+            #endif
 
             @Test(arguments: [TimeInterval.infinity, .greatestFiniteMagnitude, 1e12])
             func `very large timeout`(timeout: TimeInterval) async {

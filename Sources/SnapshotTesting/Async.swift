@@ -73,6 +73,27 @@ public struct Async<Value>: Sendable {
         self.init(start: { _, completion in completion(result) })
     }
 
+    /// Runs `restore` once, when the operation has finished and before it passes on its value, or when
+    /// it is cancelled.
+    func restoring(_ restore: @escaping @MainActor @Sendable () -> Void) -> Async<Value> {
+        Async(start: { context, completion in
+            // NB: A snapshot can still be cancelled after it is taken, while a later step is pending.
+            var isRestored = false
+            let restoreOnce: @MainActor @Sendable () -> Void = {
+                guard !isRestored else {
+                    return
+                }
+                isRestored = true
+                restore()
+            }
+            context.onCancel(restoreOnce)
+            self.start(context) { result in
+                restoreOnce()
+                completion(result)
+            }
+        })
+    }
+
     /// Transforms an `Async<Value>` into an `Async<NewValue>` with a function `(Value) -> NewValue`.
     ///
     /// - Parameter transform: A transformation to apply to the value wrapped by the async value.

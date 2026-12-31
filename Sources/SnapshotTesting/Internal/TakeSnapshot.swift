@@ -1,5 +1,4 @@
 import Foundation
-import XCTest
 
 /// A reason a snapshot could not be taken, written for the person reading the test results.
 struct SnapshotError: LocalizedError, CustomStringConvertible {
@@ -107,9 +106,20 @@ struct WaitedTime {
     }
 }
 
+/// Runs the current run loop until `isDone`.
+///
+/// Don't use `XCTWaiter` instead. The timeout of a waiter around the assertion would end it early. And on
+/// macOS, a waiter fetches the events of the application, which makes every later event stop the main run
+/// loop. Swift Testing's process then exits, successfully, without running the remaining tests.
+@MainActor private func runRunLoop(until isDone: () -> Bool) {
+    while !isDone() {
+        _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+    }
+}
+
 /// The way a snapshot is taken.
 ///
-/// Lets a snapshot that is not taken in time undo its changes to shared state, like the key window.
+/// Lets a snapshot that is not taken in time undo its changes, for example to the view hierarchy.
 @MainActor final class SnapshotContext {
     enum Waiting {
         case blocking
@@ -130,12 +140,9 @@ struct WaitedTime {
         waitingTime += duration
         switch waiting {
             case .blocking:
-                // NB: Don't use `XCTWaiter`. The timeout of a waiter around the assertion would end it early.
                 var isDone = false
                 waitInSteps(for: duration, on: .current) { _ in isDone = true }
-                while !isDone {
-                    _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
-                }
+                runRunLoop { isDone }
                 work()
             case .suspending:
                 Task { @MainActor in
@@ -169,13 +176,8 @@ struct WaitedTime {
     timeout: TimeInterval
 ) throws -> Format {
     let context = SnapshotContext()
-    let isOver = XCTestExpectation(description: "Took snapshot or exceeded timeout")
-    isOver.assertForOverFulfill = false
     var result: Result<Format, any Error>?
-    snapshotting.snapshot(value).start(context) {
-        result = $0
-        isOver.fulfill()
-    }
+    snapshotting.snapshot(value).start(context) { result = $0 }
     // NB: Most strategies complete synchronously, so only wait when the snapshot is still pending.
     var timedOut: WaitedTime?
     let start = Date()
@@ -184,13 +186,8 @@ struct WaitedTime {
         waitInSteps(
             for: result == nil ? timeout + context.waitingTime - earlierWaitingTime : 0,
             on: .current
-        ) { time in
-            timedOut = time
-            isOver.fulfill()
-        }
-        // NB: Let the timer above end this wait. When a waiter reaches a timeout of its own, it interrupts the
-        //     waiters that a strategy runs inside of it. Linux doesn't accept an infinite timeout.
-        _ = XCTWaiter.wait(for: [isOver], timeout: 1_000_000_000)
+        ) { timedOut = $0 }
+        runRunLoop { result != nil || timedOut != nil }
     }
     guard let result else {
         context.cancel()
@@ -209,7 +206,7 @@ struct WaitedTime {
 /// Takes a snapshot, suspending until it is taken.
 ///
 /// Snapshots are taken one at a time. Other tests run while this function is suspended, and
-/// snapshots share state that must not change until they are taken, like the key window.
+/// snapshots share state that must not change until they are taken, like UIKit's animation setting.
 @_spi(Internals) @MainActor public func takeSnapshotAsync<Value, Format>(
     of value: () throws -> Value,
     as snapshotting: Snapshotting<Value, Format>,

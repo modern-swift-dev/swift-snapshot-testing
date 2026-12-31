@@ -103,8 +103,9 @@ import XCTest
         let window = try #require(keyWindow())
         let rootViewController = window.rootViewController
 
+        let windowCount = allWindows().count
         let first = Task { await verifyText(settlingDelay: 0.05) }
-        while window.rootViewController === rootViewController {
+        while allWindows().count == windowCount {
             await Task.yield()
         }
         _ = verifySnapshot(

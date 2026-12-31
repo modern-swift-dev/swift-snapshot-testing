@@ -2,13 +2,8 @@
     #if os(macOS)
         import Cocoa
     #endif
-    import SceneKit
-    import SpriteKit
     #if os(iOS) || os(tvOS)
         import UIKit
-    #endif
-    #if os(iOS) || os(macOS)
-        import WebKit
     #endif
 
     #if os(iOS) || os(tvOS)
@@ -911,113 +906,7 @@
         }
     #endif
 
-    @MainActor func addImagesForRenderedViews(_ view: View) -> [Async<View>] {
-        #if os(iOS)
-            // Preserve hierarchy while special views render in a temporary window.
-            let frame = view.frame
-            let superview = view.superview
-            let index = superview?.subviews.firstIndex(of: view)
-        #endif
-        return view.snapshot
-            .map { async in
-                [
-                    Async(start: { context, completion in
-                        async.start(context) { result in
-                            guard !context.isCancelled else {
-                                return
-                            }
-                            #if os(iOS)
-                                if let superview, let index, view.superview !== superview {
-                                    superview.insertSubview(view, at: index)
-                                    view.frame = frame
-                                }
-                            #endif
-                            completion(result.map { image in
-                                let imageView = ImageView()
-                                imageView.image = image
-                                imageView.frame = view.frame
-                                #if os(macOS)
-                                    view.superview?.addSubview(imageView, positioned: .above, relativeTo: view)
-                                #elseif os(iOS) || os(tvOS)
-                                    view.superview?.insertSubview(imageView, aboveSubview: view)
-                                #endif
-                                return imageView
-                            })
-                        }
-                    })
-                ]
-            }
-            ?? view.subviews.flatMap(addImagesForRenderedViews)
-    }
-
     @MainActor extension View {
-        var snapshot: Async<Image>? {
-            @MainActor func inWindow<T>(_ perform: @escaping @MainActor () -> T) -> T {
-                #if os(macOS)
-                    return withScaledWindow(self, perform: perform)
-                #else
-                    #if os(iOS)
-                        let window = WindowWithoutSafeArea()
-                        window.addSubview(self)
-                    #endif
-                    return perform()
-                #endif
-            }
-            if let scnView = self as? SCNView {
-                return Async(value: inWindow { scnView.snapshot() })
-            } else if let skView = self as? SKView {
-                let cgImage = inWindow { skView.scene.flatMap { skView.texture(from: $0) }?.cgImage() }
-                return Async(catching: {
-                    guard let cgImage else {
-                        throw SnapshotError("Could not render an SKView. Make sure that it presents a scene.")
-                    }
-                    #if os(macOS)
-                        return Image(cgImage: cgImage, size: skView.bounds.size)
-                    #elseif os(iOS) || os(tvOS)
-                        return Image(cgImage: cgImage)
-                    #endif
-                })
-            }
-            #if os(iOS) || os(macOS)
-                if let wkWebView = self as? WKWebView {
-                    return Async<Image>(start: { context, completion in
-                        let work: @MainActor @Sendable () -> Void = {
-                            guard !context.isCancelled else {
-                                return
-                            }
-                            inWindow {
-                                guard wkWebView.frame.width != 0, wkWebView.frame.height != 0 else {
-                                    completion(.success(Image()))
-                                    return
-                                }
-                                let configuration = WKSnapshotConfiguration()
-                                #if os(iOS)
-                                    // NB: A page that has just loaded isn't laid out yet, and may still scale to fit the view.
-                                    configuration.afterScreenUpdates = true
-                                #else
-                                    configuration.afterScreenUpdates = false
-                                #endif
-                                wkWebView.takeSnapshot(with: configuration) { image, error in
-                                    guard let image else {
-                                        completion(.failure(error ?? SnapshotError("WKWebView snapshot did not return an image.")))
-                                        return
-                                    }
-                                    completion(.success(image))
-                                }
-                            }
-                        }
-
-                        if wkWebView.isLoading {
-                            _ = WebViewLoadObserver(webView: wkWebView, work: work)
-                        } else {
-                            work()
-                        }
-                    })
-                }
-            #endif
-            return nil
-        }
-
         #if os(iOS) || os(tvOS)
             func asImage() -> Image {
                 let renderer = UIGraphicsImageRenderer(bounds: bounds)
@@ -1027,47 +916,6 @@
             }
         #endif
     }
-
-    #if os(iOS)
-        /// A window that doesn't inset the content of scrolling views, such as web views, by the device's safe area.
-        private final class WindowWithoutSafeArea: UIWindow {
-            override var safeAreaInsets: UIEdgeInsets {
-                .zero
-            }
-        }
-    #endif
-
-    #if os(iOS) || os(macOS)
-        @MainActor private final class WebViewLoadObserver {
-            private var observation: NSKeyValueObservation?
-
-            init(webView: WKWebView, work: @escaping @MainActor @Sendable () -> Void) {
-                observation = webView.observe(\.isLoading, options: [.initial, .new]) { [self] _, change in
-                    guard change.newValue == false else {
-                        return
-                    }
-                    if #available(iOS 26.0, macOS 26.0, *) {
-                        Task.immediate { @MainActor [self] in
-                            finish(work: work)
-                        }
-                    } else {
-                        Task { @MainActor [self] in
-                            finish(work: work)
-                        }
-                    }
-                }
-            }
-
-            private func finish(work: @MainActor @Sendable () -> Void) {
-                guard let observation else {
-                    return
-                }
-                self.observation = nil
-                observation.invalidate()
-                work()
-            }
-        }
-    #endif
 
     #if os(iOS) || os(tvOS)
         @MainActor extension UIApplication {
@@ -1090,8 +938,7 @@
             view: UIView,
             viewController: UIViewController
         ) throws -> @MainActor () -> Void {
-            let keyWindow = drawHierarchyInKeyWindow ? getKeyWindow() : nil
-            guard !drawHierarchyInKeyWindow || keyWindow != nil else {
+            guard !drawHierarchyInKeyWindow || getKeyWindow() != nil else {
                 throw SnapshotError("'drawHierarchyInKeyWindow' requires tests to be run in a host application.")
             }
             let size = config.size ?? viewController.view.frame.size
@@ -1101,41 +948,18 @@
                 viewController.view.addSubview(view)
             }
             let traits = UITraitCollection.merging([config.traits, traits])
-            let window: UIWindow
-            let dispose: @MainActor () -> Void
-            if let keyWindow {
-                window = keyWindow
-                let restoreWindow = keyWindowState.change {
-                    let originalFrame = keyWindow.frame
-                    let originalRootViewController = keyWindow.rootViewController
-                    return {
-                        keyWindow.rootViewController = originalRootViewController
-                        keyWindow.frame = originalFrame
-                    }
-                }
-                window.frame.size = size
-                let removeViewController = addViewController(
-                    traits: traits,
-                    viewController: viewController,
-                    to: window,
-                    safeArea: config.safeArea
-                )
-                dispose = {
-                    removeViewController()
-                    restoreWindow()
-                }
-            } else {
-                window = Window(
-                    config: .init(safeArea: config.safeArea, size: config.size ?? size, traits: traits),
-                    viewController: viewController
-                )
-                dispose = addViewController(
-                    traits: traits,
-                    viewController: viewController,
-                    to: window,
-                    safeArea: window.safeAreaInsets
-                )
-            }
+            // NB: Every snapshot has its own window, in the scene of the key window if there is one.
+            let window = Window(
+                config: .init(safeArea: config.safeArea, size: config.size ?? size, traits: traits),
+                viewController: viewController,
+                leavesSpaceForBars: !drawHierarchyInKeyWindow
+            )
+            let dispose = addViewController(
+                traits: traits,
+                viewController: viewController,
+                to: window,
+                safeArea: window.safeAreaInsets
+            )
 
             if size.width == 0 || size.height == 0 {
                 // Try to call sizeToFit() if the view still has invalid size
@@ -1173,13 +997,6 @@
                 animations.restore()
                 return Async(catching: { throw error })
             }
-            // NB: Avoid key-window safe area influence.
-            if drawHierarchyInKeyWindow, config.safeArea == .zero {
-                let directionalLayoutMargins = view.directionalLayoutMargins
-                view.frame.origin = .init(x: offscreen, y: offscreen)
-                view.directionalLayoutMargins = directionalLayoutMargins
-            }
-
             // NB: A snapshot can still be cancelled after it is taken, while a later step is pending.
             var isRestored = false
             let restore: @MainActor @Sendable () -> Void = {
@@ -1205,25 +1022,27 @@
                         return
                     }
                     prepare?()
-                    if let snapshot = view.snapshot {
-                        snapshot.start(context) { result in
-                            guard !context.isCancelled else {
-                                return
-                            }
-                            finish(result)
+                    if drawHierarchyInKeyWindow {
+                        // NB: Translucent bars and buttons look different in the first frame of a window.
+                        _ = renderer(bounds: view.bounds, for: traits).image { _ in
+                            view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
                         }
-                    } else {
-                        addImagesForRenderedViews(view).sequence().start(context) { result in
-                            let views: [View]
-                            switch result {
-                                case let .success(renderedViews):
-                                    views = renderedViews
-                                case let .failure(error):
-                                    finish(.failure(error))
-                                    view.frame = initialFrame
-                                    return
-                            }
-                            let render: @MainActor @Sendable () -> UIImage = {
+                    }
+                    renderedContent(in: view).start(context) { result in
+                        guard !context.isCancelled else {
+                            return
+                        }
+                        let contents: [RenderedContent]
+                        switch result {
+                            case let .success(renderedContents):
+                                contents = renderedContents
+                            case let .failure(error):
+                                finish(.failure(error))
+                                view.frame = initialFrame
+                                return
+                        }
+                        let render: @MainActor @Sendable () -> UIImage = {
+                            RenderedContent.drawing(contents) {
                                 animations.prepareForRendering()
                                 return renderer(bounds: view.bounds, for: traits).image { ctx in
                                     if drawHierarchyInKeyWindow {
@@ -1237,12 +1056,10 @@
                                     }
                                 }
                             }
-                            context.onCancel { views.forEach { $0.removeFromSuperview() } }
-                            renderSettled(settling, in: context, render: render) { image in
-                                finish(.success(image))
-                                views.forEach { $0.removeFromSuperview() }
-                                view.frame = initialFrame
-                            }
+                        }
+                        renderSettled(settling, in: context, render: render) { image in
+                            finish(.success(image))
+                            view.frame = initialFrame
                         }
                     }
                 }
@@ -1354,7 +1171,6 @@
         }
 
         @MainActor private let animationsEnabledState = SharedState()
-        @MainActor private let keyWindowState = SharedState()
 
         /// Applies ``SnapshotTestingConfiguration/Animations-swift.enum`` to a view's layer tree while
         /// it is snapshotted.
@@ -1421,8 +1237,6 @@
             }
         }
 
-        private let offscreen: CGFloat = 10000
-
         @MainActor func renderer(bounds: CGRect, for traits: UITraitCollection) -> UIGraphicsImageRenderer {
             let format = UIGraphicsImageRendererFormat(
                 for: .merging([traits, .init(displayGamut: .SRGB)])
@@ -1469,6 +1283,7 @@
             addChild(viewController, to: rootViewController, traits: traits)
 
             window.rootViewController = rootViewController
+            window.isHidden = false
             if let safeArea {
                 // NB: In a host app, views get the device's safe area, even in a window that overrides
                 //     `safeAreaInsets`. Offset what the view gets to the requested safe area.
@@ -1500,6 +1315,7 @@
                 viewController.removeFromParent()
                 viewController.didMove(toParent: nil)
                 viewController.endAppearanceTransition()
+                window.isHidden = true
                 // NB: An overlapping snapshot may have replaced the root view controller since.
                 if window.rootViewController === rootViewController {
                     window.rootViewController = originalRootViewController
@@ -1518,7 +1334,7 @@
         @MainActor private final class Window: UIWindow {
             var config: ViewImageConfig
 
-            init(config: ViewImageConfig, viewController: UIViewController) {
+            init(config: ViewImageConfig, viewController: UIViewController, leavesSpaceForBars: Bool) {
                 let size = config.size ?? viewController.view.bounds.size
                 self.config = config
                 if let windowScene = getKeyWindow()?.windowScene {
@@ -1530,22 +1346,23 @@
 
                 // NB: Safe area renders inaccurately for UI{Navigation,TabBar}Controller.
                 // Fixes welcome!
-                if viewController is UINavigationController {
-                    self.frame.size.height -= self.config.safeArea.top
-                    self.config.safeArea.top = 0
-                } else if let viewController = viewController as? UITabBarController {
-                    self.frame.size.height -= self.config.safeArea.bottom
-                    self.config.safeArea.bottom = 0
-                    if viewController.selectedViewController is UINavigationController {
+                if leavesSpaceForBars {
+                    if viewController is UINavigationController {
                         self.frame.size.height -= self.config.safeArea.top
                         self.config.safeArea.top = 0
+                    } else if let viewController = viewController as? UITabBarController {
+                        self.frame.size.height -= self.config.safeArea.bottom
+                        self.config.safeArea.bottom = 0
+                        if viewController.selectedViewController is UINavigationController {
+                            self.frame.size.height -= self.config.safeArea.top
+                            self.config.safeArea.top = 0
+                        }
                     }
                 }
                 // NB: UIKit rotates a window with the size of the rotated screen, unless it is somewhere else.
                 if frame.size == CGSize(width: screen.bounds.height, height: screen.bounds.width) {
                     frame.origin.x = 1
                 }
-                self.isHidden = false
             }
 
             required init?(coder aDecoder: NSCoder) {
@@ -1575,7 +1392,7 @@
     #if os(macOS)
         import Cocoa
 
-        @MainActor private final class ScaledWindow: NSWindow {
+        @MainActor final class ScaledWindow: NSWindow {
             override var backingScaleFactor: CGFloat {
                 2
             }
@@ -1585,8 +1402,6 @@
             _ view: NSView,
             perform: @escaping @MainActor () -> T
         ) -> T {
-            let superview = view.superview
-            defer { superview?.addSubview(view) }
             let window = ScaledWindow()
             window.contentView = NSView()
             window.contentView?.addSubview(view)

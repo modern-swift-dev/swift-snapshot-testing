@@ -38,14 +38,19 @@
                 view.frame.size = renderedSize
                 view.layoutSubtreeIfNeeded()
                 prepare?()
-                return view.snapshot
-                    ?? Async(start: { context, completion in
-                        addImagesForRenderedViews(view).sequence().start(context) { result in
-                            completion(Result { _ = try result.get(); return try snapshotImage(view) })
-                            _ = result.map { views in views.forEach { $0.removeFromSuperview() } }
-                            view.frame.size = initialSize
+                return Async(start: { context, completion in
+                    context.onCancel { view.frame.size = initialSize }
+                    renderedContent(in: view).start(context) { result in
+                        guard !context.isCancelled else {
+                            return
                         }
-                    })
+                        let image = Result {
+                            try RenderedContent.drawing(result.get()) { try snapshotImage(view) }
+                        }
+                        view.frame.size = initialSize
+                        completion(image)
+                    }
+                })
             }
         }
 

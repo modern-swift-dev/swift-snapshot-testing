@@ -37,7 +37,7 @@ extension KeyWindowSnapshotTests {
         #expect(Diffing<UIImage>.image.diffV2(red, blue) != nil)
     }
 
-    @Test(arguments: [false])
+    @Test(arguments: [false, true])
     func `fixed layout with the size of the rotated screen isn't rotated`(inKeyWindow: Bool) throws {
         let screen = UIScreen.main.bounds.size
         let size = CGSize(width: screen.height, height: screen.width)
