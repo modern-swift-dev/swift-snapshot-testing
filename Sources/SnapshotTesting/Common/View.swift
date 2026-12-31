@@ -1028,7 +1028,9 @@
                             view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
                         }
                     }
-                    renderedContent(in: view).start(context) { result in
+                    let renderer = renderer(bounds: view.bounds, for: traits)
+                    let scale = UIGraphicsImageRendererFormat(for: traits).scale
+                    renderedContent(in: view, scale: scale).start(context) { result in
                         guard !context.isCancelled else {
                             return
                         }
@@ -1044,7 +1046,7 @@
                         let render: @MainActor @Sendable () -> UIImage = {
                             RenderedContent.drawing(contents) {
                                 animations.prepareForRendering()
-                                return renderer(bounds: view.bounds, for: traits).image { ctx in
+                                return renderer.image { ctx in
                                     if drawHierarchyInKeyWindow {
                                         view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
                                     } else if animations.rendersPresentation {

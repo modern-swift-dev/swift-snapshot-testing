@@ -40,7 +40,7 @@
                 prepare?()
                 return Async(start: { context, completion in
                     context.onCancel { view.frame.size = initialSize }
-                    renderedContent(in: view).start(context) { result in
+                    renderedContent(in: view, scale: 2).start(context) { result in
                         guard !context.isCancelled else {
                             return
                         }

@@ -120,7 +120,9 @@
     #endif
 
     /// Captures the content of every web, SceneKit and SpriteKit view in `view`, without moving them.
-    @MainActor func renderedContent(in view: View) -> Async<[RenderedContent]> {
+    ///
+    /// - Parameter scale: The number of pixels per point of the captured images.
+    @MainActor func renderedContent(in view: View, scale: CGFloat) -> Async<[RenderedContent]> {
         let views = viewsWithRenderedContent(in: view)
         guard !views.isEmpty else {
             return Async(value: [])
@@ -138,7 +140,7 @@
                         let window = webViews.isEmpty ? nil : view.window
                         window?.isHidden = true
                     #endif
-                    views.compactMap(\.renderedContent).sequence().start(context) { result in
+                    views.compactMap { $0.renderedContent(scale: scale) }.sequence().start(context) { result in
                         guard !context.isCancelled else {
                             return
                         }
@@ -151,14 +153,14 @@
             })
             #if os(macOS)
                 return Async(start: { context, completion in
-                    let restorations = webViews.map { $0.overrideScale(imageScale) }
+                    let restorations = webViews.map { $0.overrideScale(scale) }
                     contents.restoring { restorations.forEach { $0() } }.start(context, completion)
                 })
             #else
                 return contents
             #endif
         #else
-            return views.compactMap(\.renderedContent).sequence()
+            return views.compactMap { $0.renderedContent(scale: scale) }.sequence()
         #endif
     }
 
@@ -182,38 +184,38 @@
 
     @MainActor private extension View {
         /// The content of this view, or `nil` if Core Animation can draw it.
-        var renderedContent: Async<RenderedContent>? {
+        func renderedContent(scale: CGFloat) -> Async<RenderedContent>? {
             if let view = self as? SCNView {
-                return Async(value: RenderedContent(view: view, image: view.renderedImage))
+                return Async(value: RenderedContent(view: view, image: view.renderedImage(scale: scale)))
             } else if let view = self as? SKView {
-                return Async(catching: { RenderedContent(view: view, image: try view.renderedImage) })
+                return Async(catching: { RenderedContent(view: view, image: try view.renderedImage(scale: scale)) })
             }
             #if os(iOS) || os(macOS)
                 if let view = self as? WKWebView {
-                    return view.renderedImage.map { RenderedContent(view: view, image: $0) }
+                    return view.renderedImage(scale: scale).map { RenderedContent(view: view, image: $0) }
                 }
             #endif
             return nil
         }
     }
 
-    #if os(macOS)
-        /// The scale of macOS images, whatever the scale of the screen.
-        private let imageScale: CGFloat = 2
-    #endif
-
     private extension SCNView {
-        var renderedImage: Image {
+        func renderedImage(scale: CGFloat) -> Image {
             // NB: Whether the image includes this color depends on whether the view was drawn before.
             //     On macOS, it's enough to finish the change of the color.
             #if os(macOS)
-                let scale = layer?.contentsScale
-                layer?.contentsScale = imageScale
-                defer { layer?.contentsScale = scale ?? 1 }
+                let viewScale = layer?.contentsScale
+                layer?.contentsScale = scale
+                defer { layer?.contentsScale = viewScale ?? 1 }
             #else
+                let viewScale = contentScaleFactor
                 let viewBackgroundColor = backgroundColor
+                contentScaleFactor = scale
                 backgroundColor = .clear
-                defer { backgroundColor = viewBackgroundColor }
+                defer {
+                    contentScaleFactor = viewScale
+                    backgroundColor = viewBackgroundColor
+                }
             #endif
             SCNTransaction.flush()
             return snapshot()
@@ -221,41 +223,72 @@
     }
 
     private extension SKView {
-        var renderedImage: Image {
-            get throws {
-                guard let scene else {
-                    throw SnapshotError("Could not render an SKView. Make sure that it presents a scene.")
+        #if os(macOS)
+            /// Updates a scene like a view does when it starts to show it, but without telling the scene that it
+            /// moves.
+            private func startUpdating(_ scene: SKScene) {
+                guard !isPaused, let device = MTLCreateSystemDefaultDevice() else {
+                    return
                 }
-                #if os(macOS)
-                    // NB: The scale of the texture is that of the window. Any view can render the scene, so use
-                    //     one that can be in another window.
-                    let renderingView = SKView(frame: CGRect(origin: .zero, size: bounds.size))
-                    renderingView.allowsTransparency = allowsTransparency
-                    let texture = withScaledWindow(renderingView) { renderingView.texture(from: scene) }
-                #else
-                    let texture = texture(from: scene)
-                #endif
-                guard let cgImage = texture?.cgImage() else {
-                    throw SnapshotError("Could not render the scene of an SKView.")
-                }
-                #if os(macOS)
-                    return Image(cgImage: cgImage, size: bounds.size)
-                #else
-                    return Image(cgImage: cgImage)
-                #endif
+                // NB: The renderer has no size to give to the scene.
+                let scaleMode = scene.scaleMode
+                scene.scaleMode = .fill
+                defer { scene.scaleMode = scaleMode }
+                let renderer = SKRenderer(device: device)
+                renderer.scene = scene
+                // NB: A view updates the scene twice when it enters a window.
+                renderer.update(atTime: CACurrentMediaTime())
+                renderer.update(atTime: CACurrentMediaTime())
             }
+        #endif
+
+        func renderedImage(scale: CGFloat) throws -> Image {
+            guard let scene else {
+                throw SnapshotError("Could not render an SKView. Make sure that it presents a scene.")
+            }
+            // NB: SpriteKit fits the scene into the crop like it fits it into a view of that size.
+            let crop = CGRect(origin: .zero, size: bounds.size)
+            #if os(macOS)
+                // NB: The scale of the texture is that of the window. Any view can render the scene, so use one
+                //     that can be in another window.
+                startUpdating(scene)
+                let renderingView = SKView(frame: crop)
+                renderingView.allowsTransparency = allowsTransparency
+                let texture = withScaledWindow(renderingView) { renderingView.texture(from: scene, crop: crop) }
+            #else
+                let viewScale = contentScaleFactor
+                contentScaleFactor = scale
+                defer { contentScaleFactor = viewScale }
+                let texture = texture(from: scene, crop: crop)
+            #endif
+            guard let cgImage = texture?.cgImage() else {
+                throw SnapshotError("Could not render the scene of an SKView.")
+            }
+            #if os(macOS)
+                return Image(cgImage: cgImage, size: bounds.size)
+            #else
+                return Image(cgImage: cgImage)
+            #endif
         }
     }
 
     #if os(iOS) || os(macOS)
         private extension WKWebView {
-            /// Completes when the page has loaded.
+            /// Completes when the page has loaded, and has the size of the view.
             var loaded: Async<Void> {
                 Async(start: { _, completion in
                     if self.isLoading {
                         _ = WebViewLoadObserver(webView: self) { completion(.success(())) }
                     } else {
-                        completion(.success(()))
+                        #if os(macOS)
+                            // NB: A page only gets a new size after it has answered to the previous one.
+                            let configuration = WKSnapshotConfiguration()
+                            configuration.afterScreenUpdates = false
+                            configuration.rect = CGRect(x: 0, y: 0, width: 1, height: 1)
+                            self.takeSnapshot(with: configuration) { _, _ in completion(.success(())) }
+                        #else
+                            completion(.success(()))
+                        #endif
                     }
                 })
             }
@@ -278,7 +311,7 @@
                 }
             #endif
 
-            var renderedImage: Async<Image> {
+            func renderedImage(scale: CGFloat) -> Async<Image> {
                 Async(start: { _, completion in
                     guard self.frame.width != 0, self.frame.height != 0 else {
                         completion(.success(Image()))
@@ -288,12 +321,12 @@
                     #if os(iOS)
                         // NB: A page that has just loaded isn't laid out yet, and may still scale to fit the view.
                         configuration.afterScreenUpdates = true
+                        let windowScale = self.window?.screen.scale ?? scale
                     #else
                         configuration.afterScreenUpdates = false
-                        if let windowScale = self.window?.backingScaleFactor {
-                            configuration.snapshotWidth = NSNumber(value: self.bounds.width * imageScale / windowScale)
-                        }
+                        let windowScale = self.window?.backingScaleFactor ?? scale
                     #endif
+                    configuration.snapshotWidth = NSNumber(value: self.bounds.width * scale / windowScale)
                     self.takeSnapshot(with: configuration) { image, error in
                         guard let image else {
                             completion(.failure(error ?? SnapshotError("WKWebView snapshot did not return an image.")))

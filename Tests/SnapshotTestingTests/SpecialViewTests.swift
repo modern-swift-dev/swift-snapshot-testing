@@ -362,6 +362,255 @@
         #endif
     }
 
+    extension BaseSuite.SpecialViewTests {
+        #if os(iOS) || os(macOS)
+            @Test func `web page fills each requested size`() async {
+                let view = SpecialView.web.make(color: .red, frame: square)
+
+                for size in [
+                    CGSize(width: 250, height: 170), CGSize(width: 90, height: 60), CGSize(width: 250, height: 170)
+                ] {
+                    let expected = await snapshot(ordinaryView(color: .red, frame: CGRect(origin: .zero, size: size)))
+
+                    #expect(await visibleDifference(expected, snapshot(view, as: .image(size: size))) == nil)
+                }
+            }
+        #endif
+
+        @Test(arguments: FirstFrame.allCases, SceneHost.allCases)
+        func `first frame of a scene is drawn`(content: FirstFrame, host: SceneHost) async {
+            let expected = await host.image(of: FirstFrameScene(nil))
+
+            let image = await host.image(of: FirstFrameScene(content))
+
+            #expect(visibleDifference(expected, image) == nil)
+        }
+
+        @Test(arguments: SpecialView.allCases) func `image has the requested size and scale`(kind: SpecialView) async {
+            let size = CGSize(width: 50, height: 20)
+            #if os(macOS)
+                let strategies: [(CGFloat, Snapshotting<PlatformView, PlatformImage>)] = [(2, .image(size: size))]
+            #else
+                let strategies = [1, 2, 3].map { scale in
+                    (scale, Snapshotting<PlatformView, PlatformImage>.image(
+                        size: size, traits: UITraitCollection(displayScale: scale)
+                    ))
+                }
+            #endif
+            for (scale, strategy) in strategies {
+                let ordinary = await snapshot(ordinaryView(color: .red, frame: square), as: strategy)
+                let direct = await snapshot(kind.make(color: .red, frame: square), as: strategy)
+                let container = PlatformView(frame: square)
+                let special = kind.make(color: .red, frame: square)
+                special.autoresizingMask = .flexibleSize
+                container.addSubview(special)
+                let embedded = await snapshot(container, as: strategy)
+
+                for image in [direct, embedded] {
+                    #expect(image.size == size)
+                    #expect(image.pixelWidth == Int(size.width * scale))
+                    #expect(visibleDifference(ordinary, image) == nil)
+                }
+            }
+        }
+
+        @Test(arguments: SpriteLayout.all) func `scene is scaled like on screen`(layout: SpriteLayout) async {
+            let frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+            let view = SKView(frame: frame)
+            view.presentScene(layout.makeScene())
+            let container = PlatformView(frame: frame)
+            let embedded = SKView(frame: frame)
+            embedded.presentScene(layout.makeScene())
+            container.addSubview(embedded)
+
+            let expected = await snapshot(layout.expectedView(frame: frame))
+
+            #expect(await visibleDifference(expected, snapshot(view)) == nil)
+            #expect(await visibleDifference(expected, snapshot(container)) == nil)
+        }
+
+        @Test func `scene strategy uses the requested size`() async {
+            let layout = SpriteLayout.all[0]
+
+            let image = await snapshot(layout.makeScene(), as: .image(size: CGSize(width: 100, height: 50)))
+
+            let expected = await snapshot(layout.expectedView(frame: CGRect(x: 0, y: 0, width: 100, height: 50)))
+            #expect(image.size == CGSize(width: 100, height: 50))
+            #expect(visibleDifference(expected, image) == nil)
+        }
+    }
+
+    /// When a scene moves its content to where it belongs.
+    enum FirstFrame: CaseIterable {
+        case update
+        case action
+        case constraint
+        case didFinishUpdate
+    }
+
+    /// A green scene with a red square in its center, which is somewhere else before the first frame.
+    private final class FirstFrameScene: SKScene {
+        private let content: FirstFrame?
+        private let square = SKSpriteNode(color: .red, size: CGSize(width: 10, height: 10))
+        private let target = CGPoint(x: 20, y: 20)
+
+        init(_ content: FirstFrame?) {
+            self.content = content
+            super.init(size: CGSize(width: 40, height: 40))
+            backgroundColor = .green
+            addChild(square)
+            switch content {
+                case nil:
+                    square.position = target
+                case .action:
+                    square.run(.move(to: target, duration: 0))
+                case .constraint:
+                    square.constraints = [
+                        .positionX(SKRange(constantValue: target.x), y: SKRange(constantValue: target.y))
+                    ]
+                case .update,
+                     .didFinishUpdate:
+                    break
+            }
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func update(_ currentTime: TimeInterval) {
+            if content == .update {
+                square.position = target
+            }
+        }
+
+        override func didFinishUpdate() {
+            if content == .didFinishUpdate {
+                square.position = target
+            }
+        }
+    }
+
+    /// What a scene is snapshotted with.
+    enum SceneHost: CaseIterable {
+        case strategy
+        case view
+        case container
+        #if os(macOS)
+            // NB: On iOS and tvOS, SwiftUI doesn't start the scene before its view is on screen.
+            case swiftUI
+        #endif
+
+        @MainActor func image(of scene: SKScene) async -> PlatformImage {
+            let frame = CGRect(origin: .zero, size: scene.size)
+            switch self {
+                case .strategy:
+                    return await snapshot(scene, as: .image(size: scene.size))
+                case .view,
+                     .container:
+                    let view = SKView(frame: frame)
+                    view.presentScene(scene)
+                    guard self == .container else {
+                        return await snapshot(view as PlatformView)
+                    }
+                    let container = PlatformView(frame: frame)
+                    container.addSubview(view)
+                    return await snapshot(container)
+                #if os(macOS)
+                    case .swiftUI:
+                        return await snapshot(
+                            SpriteView(scene: scene).ignoresSafeArea(),
+                            as: .image(layout: .fixed(width: frame.width, height: frame.height))
+                        )
+                #endif
+            }
+        }
+    }
+
+    /// Where a 50 by 50 point scene with a square in its center and one in its bottom left corner ends up
+    /// in a view that is 100 by 50 points.
+    struct SpriteLayout: Sendable {
+        let scaleMode: SKSceneScaleMode
+        /// The rectangles in the view, from its top left corner.
+        let scene: CGRect
+        let center: CGRect
+        let corner: CGRect
+
+        static let all = [
+            SpriteLayout(
+                scaleMode: .fill,
+                scene: CGRect(x: 0, y: 0, width: 100, height: 50),
+                center: CGRect(x: 30, y: 15, width: 40, height: 20),
+                corner: CGRect(x: 0, y: 40, width: 20, height: 10)
+            ),
+            SpriteLayout(
+                scaleMode: .aspectFill,
+                scene: CGRect(x: 0, y: 0, width: 100, height: 50),
+                center: CGRect(x: 30, y: 5, width: 40, height: 40),
+                corner: .zero
+            ),
+            SpriteLayout(
+                scaleMode: .aspectFit,
+                scene: CGRect(x: 25, y: 0, width: 50, height: 50),
+                center: CGRect(x: 40, y: 15, width: 20, height: 20),
+                corner: CGRect(x: 25, y: 40, width: 10, height: 10)
+            ),
+            SpriteLayout(
+                scaleMode: .resizeFill,
+                scene: CGRect(x: 0, y: 0, width: 100, height: 50),
+                center: CGRect(x: 15, y: 15, width: 20, height: 20),
+                corner: CGRect(x: 0, y: 40, width: 10, height: 10)
+            )
+        ]
+
+        @MainActor func makeScene() -> SKScene {
+            let scene = SKScene(size: CGSize(width: 50, height: 50))
+            scene.scaleMode = scaleMode
+            scene.backgroundColor = .green
+            for (color, frame) in [
+                (PlatformColor.red, CGRect(x: 15, y: 15, width: 20, height: 20)),
+                (.blue, CGRect(x: 0, y: 0, width: 10, height: 10))
+            ] {
+                let node = SKSpriteNode(color: color, size: frame.size)
+                node.position = CGPoint(x: frame.midX, y: frame.midY)
+                scene.addChild(node)
+            }
+            return scene
+        }
+
+        @MainActor func expectedView(frame: CGRect) -> PlatformView {
+            let view = ordinaryView(color: .black, frame: frame)
+            for (color, rect) in [(PlatformColor.green, scene), (.red, center), (.blue, corner)] {
+                var rect = rect
+                #if os(macOS)
+                    rect.origin.y = frame.height - rect.maxY
+                #endif
+                view.addSubview(ordinaryView(color: color, frame: rect))
+            }
+            return view
+        }
+    }
+
+    private extension PlatformView.AutoresizingMask {
+        static var flexibleSize: Self {
+            #if os(macOS)
+                [.width, .height]
+            #else
+                [.flexibleWidth, .flexibleHeight]
+            #endif
+        }
+    }
+
+    private extension PlatformImage {
+        var pixelWidth: Int? {
+            #if os(macOS)
+                representations.first?.pixelsWide
+            #else
+                cgImage?.width
+            #endif
+        }
+    }
+
     /// Changes to how a view is shown.
     enum Appearance: CaseIterable {
         case plain
