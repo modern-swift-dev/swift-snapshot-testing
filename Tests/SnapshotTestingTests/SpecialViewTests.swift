@@ -1,5 +1,6 @@
 #if os(iOS) || os(macOS) || os(tvOS)
     import Foundation
+    import MetalKit
     import SceneKit
     import SnapshotTesting
     import SpriteKit
@@ -608,6 +609,109 @@
             #else
                 cgImage?.width
             #endif
+        }
+    }
+
+    extension BaseSuite.SpecialViewTests {
+        #if os(iOS) || os(tvOS)
+            @Test func `scene is captured again while settling`() async {
+                let view = SKView(frame: square)
+                let scene = SKScene(size: square.size)
+                scene.backgroundColor = .red
+                view.presentScene(scene)
+
+                let timer = Task {
+                    try await Task.sleep(for: .milliseconds(200))
+                    scene.backgroundColor = .blue
+                }
+                let image = await withSnapshotTesting(settling: .untilStable(for: 0.5, timeout: 5)) {
+                    await snapshot(view)
+                }
+                _ = await timer.result
+
+                let expected = await snapshot(ordinaryView(color: .blue, frame: square))
+                #expect(visibleDifference(expected, image) == nil)
+            }
+        #endif
+
+        #if os(iOS)
+            @Test func `web page is captured again while settling`() async {
+                let webView = WKWebView(frame: square)
+                webView.loadHTMLString(
+                    """
+                    <body style='background: rgb(255, 0, 0)'>
+                    <script>setTimeout(() => document.body.style.background = 'rgb(0, 0, 255)', 600)</script>
+                    """,
+                    baseURL: nil
+                )
+
+                let image = await withSnapshotTesting(settling: .untilStable(for: 1.5, timeout: 5)) {
+                    await snapshot(webView)
+                }
+
+                let expected = await snapshot(ordinaryView(color: .blue, frame: square))
+                #expect(visibleDifference(expected, image) == nil)
+            }
+        #endif
+
+        #if os(iOS) || os(macOS)
+            @Test func `web view is compared with a reference`() async {
+                let directory = FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+                defer { try? FileManager.default.removeItem(at: directory) }
+                func verify(color: PlatformColor, record: SnapshotTestingConfiguration.Record) async -> String? {
+                    await verifySnapshotAsync(
+                        of: SpecialView.web.make(color: color, frame: square),
+                        as: .image,
+                        named: "web",
+                        options: .init(record: record, snapshotDirectory: directory.path)
+                    )
+                }
+
+                #expect(await verify(color: .red, record: .all)?.hasPrefix("Record mode is on.") == true)
+                #expect(await verify(color: .red, record: .never) == nil)
+                #expect(await verify(color: .blue, record: .never)?.hasPrefix("Snapshot \"web\"") == true)
+            }
+
+            @Test func `timeout points to the asynchronous assertion and releases the web view`() async {
+                weak var released: WKWebView?
+                func timeOut() -> String? {
+                    let webView = neverLoadingWebView(frame: square)
+                    released = webView
+                    return verifySnapshot(of: webView, as: .image, options: .init(record: .never, timeout: 0.1))
+                }
+
+                let failure = timeOut()
+
+                #expect(failure?.contains("assertSnapshotAsync") == true)
+                // NB: WebKit and UIKit release the view with some delay.
+                for _ in 0 ..< 20 where released != nil {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                #expect(released == nil)
+            }
+        #endif
+
+        @Test func `metal view fails unless it is hidden`() async {
+            let container = PlatformView(frame: square)
+            let metalView = MTKView(frame: square)
+            container.addSubview(metalView)
+
+            let visible = await failure(of: container, as: .image)
+            metalView.isHidden = true
+            let hidden = await failure(of: container, as: .image)
+
+            #expect(visible?.hasPrefix("Could not render an MTKView") == true)
+            #expect(hidden?.hasPrefix("No reference was found on disk.") == true)
+        }
+
+        @Test func `empty metal view is left out`() async {
+            let container = ordinaryView(color: .red, frame: square)
+            container.addSubview(MTKView(frame: .zero, device: nil))
+
+            let failure = await failure(of: container, as: .image)
+
+            #expect(failure?.hasPrefix("No reference was found on disk.") == true)
         }
     }
 

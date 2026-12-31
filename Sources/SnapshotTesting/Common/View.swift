@@ -1030,39 +1030,33 @@
                     }
                     let renderer = renderer(bounds: view.bounds, for: traits)
                     let scale = UIGraphicsImageRendererFormat(for: traits).scale
-                    renderedContent(in: view, scale: scale).start(context) { result in
-                        guard !context.isCancelled else {
-                            return
-                        }
-                        let contents: [RenderedContent]
-                        switch result {
-                            case let .success(renderedContents):
-                                contents = renderedContents
-                            case let .failure(error):
-                                finish(.failure(error))
-                                view.frame = initialFrame
-                                return
-                        }
-                        let render: @MainActor @Sendable () -> UIImage = {
-                            RenderedContent.drawing(contents) {
-                                animations.prepareForRendering()
-                                return renderer.image { ctx in
-                                    if drawHierarchyInKeyWindow {
-                                        view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
-                                    } else if animations.rendersPresentation {
-                                        // NB: Commit pending changes so the presentation layer reflects them.
-                                        CATransaction.flush()
-                                        (view.layer.presentation() ?? view.layer).render(in: ctx.cgContext)
-                                    } else {
-                                        view.layer.render(in: ctx.cgContext)
+                    let render: Render = { completion in
+                        renderedContent(
+                            in: view,
+                            scale: scale,
+                            drawsMetalViews: drawHierarchyInKeyWindow
+                        ).start(context) { contents in
+                            completion(Result {
+                                try RenderedContent.drawing(contents.get()) {
+                                    animations.prepareForRendering()
+                                    return renderer.image { ctx in
+                                        if drawHierarchyInKeyWindow {
+                                            view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+                                        } else if animations.rendersPresentation {
+                                            // NB: Commit pending changes so the presentation layer reflects them.
+                                            CATransaction.flush()
+                                            (view.layer.presentation() ?? view.layer).render(in: ctx.cgContext)
+                                        } else {
+                                            view.layer.render(in: ctx.cgContext)
+                                        }
                                     }
                                 }
-                            }
+                            })
                         }
-                        renderSettled(settling, in: context, render: render) { image in
-                            finish(.success(image))
-                            view.frame = initialFrame
-                        }
+                    }
+                    renderSettled(settling, in: context, render: render) { result in
+                        finish(result)
+                        view.frame = initialFrame
                     }
                 }
 
@@ -1074,28 +1068,34 @@
             })
         }
 
+        /// Renders an image, which can take a while when the view contains a web view.
+        private typealias Render = @MainActor @Sendable (
+            _ completion: @escaping @MainActor @Sendable (Result<UIImage, any Error>) -> Void
+        ) -> Void
+
         /// Renders an image once, or until it stops changing when `settling` asks for it.
         @MainActor private func renderSettled(
             _ settling: SnapshotTestingConfiguration.Settling,
             in context: SnapshotContext,
-            render: @escaping @MainActor @Sendable () -> UIImage,
-            completion: @escaping @MainActor @Sendable (UIImage) -> Void
+            render: @escaping Render,
+            completion: @escaping @MainActor @Sendable (Result<UIImage, any Error>) -> Void
         ) {
-            let image = render()
-            guard case let .untilStable(quietPeriod, timeout) = settling else {
-                completion(image)
-                return
+            render { result in
+                guard case let .success(image) = result, case let .untilStable(quietPeriod, timeout) = settling else {
+                    completion(result)
+                    return
+                }
+                renderUntilStable(
+                    after: image,
+                    time: WaitedTime(),
+                    unchangedSince: 0,
+                    quietPeriod: quietPeriod,
+                    timeout: timeout,
+                    context: context,
+                    render: render,
+                    completion: completion
+                )
             }
-            renderUntilStable(
-                after: image,
-                time: WaitedTime(),
-                unchangedSince: 0,
-                quietPeriod: quietPeriod,
-                timeout: timeout,
-                context: context,
-                render: render,
-                completion: completion
-            )
         }
 
         @MainActor private func renderUntilStable(
@@ -1105,33 +1105,44 @@
             quietPeriod: TimeInterval,
             timeout: TimeInterval,
             context: SnapshotContext,
-            render: @escaping @MainActor @Sendable () -> UIImage,
-            completion: @escaping @MainActor @Sendable (UIImage) -> Void
+            render: @escaping Render,
+            completion: @escaping @MainActor @Sendable (Result<UIImage, any Error>) -> Void
         ) {
             var time = time
             guard let step = time.nextStep(of: timeout) else {
-                completion(previous)
+                completion(.success(previous))
                 return
             }
             waitForStep(step, on: .main) { [time] in
                 guard !context.isCancelled else {
                     return
                 }
-                let image = render()
-                let unchangedSince = image.hasSamePixels(as: previous) ? unchangedSince : time.seconds
-                if time.seconds - unchangedSince >= quietPeriod {
-                    completion(image)
-                } else {
-                    renderUntilStable(
-                        after: image,
-                        time: time,
-                        unchangedSince: unchangedSince,
-                        quietPeriod: quietPeriod,
-                        timeout: timeout,
-                        context: context,
-                        render: render,
-                        completion: completion
-                    )
+                var result: Result<UIImage, any Error>?
+                render { result = $0 }
+                // NB: The content can change while a web view is captured, so that time counts, too.
+                waitInSteps(for: result == nil && !context.isCancelled ? .infinity : 0, after: time, on: .main) { time in
+                    guard !context.isCancelled, let result else {
+                        return
+                    }
+                    guard case let .success(image) = result else {
+                        completion(result)
+                        return
+                    }
+                    let unchangedSince = image.hasSamePixels(as: previous) ? unchangedSince : time.seconds
+                    if time.seconds - unchangedSince >= quietPeriod {
+                        completion(result)
+                    } else {
+                        renderUntilStable(
+                            after: image,
+                            time: time,
+                            unchangedSince: unchangedSince,
+                            quietPeriod: quietPeriod,
+                            timeout: timeout,
+                            context: context,
+                            render: render,
+                            completion: completion
+                        )
+                    }
                 }
             }
         }

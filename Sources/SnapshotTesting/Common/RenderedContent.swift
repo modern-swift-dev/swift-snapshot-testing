@@ -2,6 +2,7 @@
     #if os(macOS)
         import Cocoa
     #endif
+    import MetalKit
     import SceneKit
     import SpriteKit
     #if os(iOS) || os(tvOS)
@@ -121,9 +122,18 @@
 
     /// Captures the content of every web, SceneKit and SpriteKit view in `view`, without moving them.
     ///
-    /// - Parameter scale: The number of pixels per point of the captured images.
-    @MainActor func renderedContent(in view: View, scale: CGFloat) -> Async<[RenderedContent]> {
+    /// - Parameters:
+    ///   - scale: The number of pixels per point of the captured images.
+    ///   - drawsMetalViews: Whether the caller draws the view in a way that includes Metal views.
+    @MainActor func renderedContent(
+        in view: View,
+        scale: CGFloat,
+        drawsMetalViews: Bool = false
+    ) -> Async<[RenderedContent]> {
         let views = viewsWithRenderedContent(in: view)
+        guard drawsMetalViews || !views.contains(where: { $0 is MTKView }) else {
+            return Async(catching: { throw SnapshotError(metalViewMessage) })
+        }
         guard !views.isEmpty else {
             return Async(value: [])
         }
@@ -164,6 +174,19 @@
         #endif
     }
 
+    #if os(macOS)
+        private let metalViewMessage = """
+        Could not render an MTKView, because its content can't be read. Render the content into a texture, \
+        and snapshot an image of it instead. Hide the view to leave it out of the snapshot.
+        """
+    #else
+        private let metalViewMessage = """
+        Could not render an MTKView, because its content can only be read from the screen. Use \
+        'drawHierarchyInKeyWindow' in tests with a host application, or hide the view to leave it out of \
+        the snapshot.
+        """
+    #endif
+
     @MainActor private func viewsWithRenderedContent(in view: View) -> [View] {
         #if os(macOS)
             // NB: The `alphaValue` of an `SKView` is 0 when it allows transparency.
@@ -175,11 +198,11 @@
         guard !view.isHidden, alpha > 0 else {
             return []
         }
-        var isRendered = view is SCNView || view is SKView
+        var isRendered = view is SCNView || view is SKView || view is MTKView
         #if os(iOS) || os(macOS)
             isRendered = isRendered || view is WKWebView
         #endif
-        return (isRendered ? [view] : []) + view.subviews.flatMap(viewsWithRenderedContent)
+        return (isRendered && !view.bounds.isEmpty ? [view] : []) + view.subviews.flatMap(viewsWithRenderedContent)
     }
 
     @MainActor private extension View {
@@ -276,9 +299,10 @@
         private extension WKWebView {
             /// Completes when the page has loaded, and has the size of the view.
             var loaded: Async<Void> {
-                Async(start: { _, completion in
+                Async(start: { context, completion in
                     if self.isLoading {
-                        _ = WebViewLoadObserver(webView: self) { completion(.success(())) }
+                        let observer = WebViewLoadObserver(webView: self) { completion(.success(())) }
+                        context.onCancel { observer.cancel() }
                     } else {
                         #if os(macOS)
                             // NB: A page only gets a new size after it has answered to the previous one.

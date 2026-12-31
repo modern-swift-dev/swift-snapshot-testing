@@ -34,7 +34,8 @@ struct SnapshotError: LocalizedError, CustomStringConvertible {
             description += """
             \n
             A synchronous assertion blocks the main actor while it waits. If the snapshot needs the main \
-            actor to finish, use 'assertSnapshotAsync' instead.
+            actor to finish, as web views on iOS do, a longer timeout doesn't help. Use 'assertSnapshotAsync' \
+            instead.
             """
         }
         let busySeconds = String(format: "%.1f", busyTime)
@@ -197,7 +198,8 @@ struct WaitedTime {
         throw SnapshotTimeoutError(
             timeout: timeout,
             busyTime: Date().timeIntervalSince(start) - timedOut.seconds,
-            isMainActorBlocked: isSwiftTesting
+            // NB: Swift Testing and asynchronous XCTest tests run in a task of the main actor.
+            isMainActorBlocked: withUnsafeCurrentTask { $0 != nil }
         )
     }
     return try result.get()

@@ -152,6 +152,10 @@ public struct SnapshotAssertionOptions: Sendable {
     public var artifactsDirectory: String?
     /// The number of seconds to wait for the strategy to produce the snapshot. Time in which other work
     /// keeps the main actor busy doesn't count.
+    ///
+    /// When a view that contains a `WKWebView` times out, a longer timeout often doesn't help. Use
+    /// ``assertSnapshotAsync(of:as:named:options:fileID:file:testName:line:column:)``
+    /// instead.
     public var timeout: TimeInterval
 
     /// Creates assertion options. A `nil` argument leaves the corresponding setting to the
@@ -216,6 +220,11 @@ public struct SnapshotAssertionOptions: Sendable {
 }
 
 /// Asserts that a given value matches a reference on disk.
+///
+/// This function blocks the main queue while it waits for the snapshot. For views that contain a
+/// `WKWebView`, use
+/// ``assertSnapshotAsync(of:as:named:options:fileID:file:testName:line:column:)``
+/// in Swift Testing and in asynchronous XCTest tests, because WebKit needs that queue.
 ///
 /// - Parameters:
 ///   - value: A value to compare against a reference.
@@ -614,6 +623,10 @@ public struct SnapshotAssertionOptions: Sendable {
 /// snapshot, so work that UIKit and SwiftUI schedule on the main queue cannot run before the
 /// snapshot is taken. This function suspends instead, which lets that work run during a strategy's
 /// settling delay.
+///
+/// Always use this function for views that contain a `WKWebView` in Swift Testing and in asynchronous
+/// XCTest tests on iOS. WebKit needs the main queue to load a page and to take an image of it, so a
+/// synchronous assertion times out there.
 ///
 /// Asynchronous snapshots are taken one at a time, even when tests run in parallel, because they
 /// share state like the key window. The timeout starts when it is the snapshot's turn.

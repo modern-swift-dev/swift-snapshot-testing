@@ -344,7 +344,8 @@ public struct SnapshotTestingConfiguration: Sendable {
         /// Time in which the main actor is busy, for example with rendering or with another test, counts
         /// towards neither the quiet period nor the timeout, because the content can't change then.
         ///
-        /// Settling applies to UIKit and SwiftUI image snapshots on iOS and tvOS.
+        /// Settling applies to UIKit and SwiftUI image snapshots on iOS and tvOS. The content of web,
+        /// SceneKit and SpriteKit views is captured again for each render.
         case untilStable(for: TimeInterval = 0.25, timeout: TimeInterval = 2)
     }
 
